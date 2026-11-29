@@ -57,6 +57,39 @@ describe("setConfig deep merge", () => {
     resetForceGraph3DMockState();
   });
 
+  it("uses root largeGraph settings in both dimensions and retains 3D-only settings", async () => {
+    const canvas = createCanvas();
+    const config = {
+      largeGraph: {
+        enabled: false,
+        viewportPadding: 80,
+        lowZoomThreshold: 0.5,
+      },
+      threeD: {
+        largeGraph: {
+          maxLabeledElements: 500,
+          nodeInstancing: false,
+        },
+      },
+    };
+
+    Reflect.apply(canvas.setConfig, canvas, [config]);
+
+    const internalConfig = (canvas as any).config;
+    expect(internalConfig.largeGraph).toMatchObject(config.largeGraph);
+    expect(internalConfig.modeConfig.threeD.largeGraph).toMatchObject(
+      config.threeD.largeGraph,
+    );
+
+    await canvas.setDimension("3d");
+    await canvas.setDimension("2d");
+
+    expect(internalConfig.largeGraph).toMatchObject(config.largeGraph);
+    expect(internalConfig.modeConfig.threeD.largeGraph).toMatchObject(
+      config.threeD.largeGraph,
+    );
+  });
+
   it("merges nodeStyle partially — unset fields preserved", () => {
     const canvas = createCanvas();
     canvas.setConfig({ width: 800, height: 600 });
@@ -167,7 +200,8 @@ describe("setConfig deep merge", () => {
   it("rejects removed flat 2D configuration names with migration paths", () => {
     const canvas = createCanvas();
     const invalidConfigs = [
-      [{ largeGraph: { enabled: false } }, "twoD.largeGraph"],
+      [{ twoD: { largeGraph: { enabled: false } } }, "largeGraph"],
+      [{ threeD: { largeGraph: { enabled: false } } }, "largeGraph.enabled"],
       [{ linkLineDash: () => [] }, "twoD.linkLineDash"],
       [{ node: {} }, "twoD.node"],
       [{ link: {} }, "twoD.link"],
@@ -186,8 +220,8 @@ describe("setConfig deep merge", () => {
     canvas.setConfig({
       twoD: {
         nodeStyle: { fontSize: 5, textFillRatio: 0.7 },
-        largeGraph: { viewportPadding: 80 },
       },
+      largeGraph: { viewportPadding: 80 },
       threeD: { linkWidth: 3 },
     });
     canvas.setConfig({
@@ -200,7 +234,7 @@ describe("setConfig deep merge", () => {
       fontSize: 4,
       textFillRatio: 0.7,
     });
-    expect(internalConfig.modeConfig.twoD.largeGraph.viewportPadding).toBe(80);
+    expect(internalConfig.largeGraph.viewportPadding).toBe(80);
     expect(internalConfig.modeConfig.threeD).toMatchObject({
       linkWidth: 3,
       largeGraph: { maxLabeledElements: 500 },
@@ -209,6 +243,7 @@ describe("setConfig deep merge", () => {
     await canvas.setDimension("3d");
     await canvas.setDimension("2d");
     expect(internalConfig.modeConfig.twoD.nodeStyle.fontSize).toBe(4);
+    expect(internalConfig.largeGraph.viewportPadding).toBe(80);
     expect(internalConfig.modeConfig.threeD.linkWidth).toBe(3);
   });
 });
@@ -705,17 +740,17 @@ describe("setConfig immediate application", () => {
     canvas.setConfig({ width: 800, height: 600 });
     canvas.setData(SIMPLE_DATA);
 
-    canvas.setConfig({ twoD: { largeGraph: { enabled: true, skipLabelsAtLowZoom: true, lowZoomThreshold: 0.5 } } });
+    canvas.setConfig({ largeGraph: { enabled: true, skipLabelsAtLowZoom: true, lowZoomThreshold: 0.5 } });
     const stats = canvas.twoD.getCullingStats();
     expect(stats.enabled).toBe(true);
   });
 
   it("largeGraph disabled clears culling bounds immediately", () => {
     const canvas = createCanvas();
-    canvas.setConfig({ width: 800, height: 600, twoD: { largeGraph: { enabled: true, skipLabelsAtLowZoom: true, lowZoomThreshold: 0.5 } } });
+    canvas.setConfig({ width: 800, height: 600, largeGraph: { enabled: true, skipLabelsAtLowZoom: true, lowZoomThreshold: 0.5 } });
     canvas.setData(SIMPLE_DATA);
 
-    canvas.setConfig({ twoD: { largeGraph: { enabled: false } } });
+    canvas.setConfig({ largeGraph: { enabled: false } });
     const stats = canvas.twoD.getCullingStats();
     expect(stats.enabled).toBe(false);
     expect(stats.bounds).toBeNull();

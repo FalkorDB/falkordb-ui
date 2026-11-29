@@ -141,13 +141,13 @@ export interface TwoDInteractionConfig {
 }
 
 /**
- * Configuration for large-graph rendering optimisations.
+ * Large-graph rendering optimisations shared by the 2D and 3D renderers.
  * All options are optional; the feature is enabled by default (`enabled: true`).
  */
-export interface TwoDLargeGraphConfig {
+export interface LargeGraphConfig {
   /**
-   * Master switch. When `true` (default) viewport culling and low-zoom
-   * optimisations are active in the Canvas 2D renderer.
+   * Master switch. When `true` (default), renderer-specific culling and
+   * low-zoom optimisations are active.
    */
   enabled?: boolean;
 
@@ -255,6 +255,8 @@ export interface CanvasConfig {
   simulation?: SimulationConfig;
   /** Interaction / UX fields shared by both renderers */
   interaction?: InteractionConfig;
+  /** Large-graph rendering optimisations shared by both renderers. */
+  largeGraph?: LargeGraphConfig;
 
   // ─── Display Options ─────────────────────────────────────────────────────────
   /** Enable/disable force simulation animation. When false, nodes are pinned in place. */
@@ -314,7 +316,6 @@ export interface TwoDConfig {
   nodeStyle?: TwoDNodeStyleConfig;
   linkStyle?: TwoDLinkStyleConfig;
   interaction?: TwoDInteractionConfig;
-  largeGraph?: TwoDLargeGraphConfig;
   /** Returns a dash pattern array for a given link (use [] for solid lines). */
   linkLineDash?: (link: GraphLink) => number[];
   /** Custom draw and pointer-area callbacks; replaces the built-in renderer. */
@@ -331,26 +332,10 @@ export interface TwoDConfig {
 
 /** Large-graph controls for the 3D renderer. */
 export interface ThreeDLargeGraphConfig {
-  /**
-   * Enables CPU-side frustum checks, caption limits, low-zoom optimisations,
-   * and node instancing. Three.js native frustum culling remains active.
-   * Default: `true`.
-   */
-  enabled?: boolean;
   /** Maximum node or link count for which individual captions are created. Default: 1000. */
   maxLabeledElements?: number;
   /** Batch opaque node bodies for graphs with at least 1,000 nodes. Default: `true`. */
   nodeInstancing?: boolean;
-  /** World-unit padding for CPU-side offscreen bounds. Default: `0`. */
-  viewportPadding?: number;
-  /** Zoom level below which optional labels/arrows are hidden. Default: `1`. */
-  lowZoomThreshold?: number;
-  /** Skip node captions at low zoom. Default: `true`. */
-  skipLabelsAtLowZoom?: boolean;
-  /** Skip link arrowheads at low zoom. Default: `true`. */
-  skipArrowsAtLowZoom?: boolean;
-  /** Skip link captions at low zoom. Default: `true`. */
-  skipLinkLabelsAtLowZoom?: boolean;
 }
 
 /** Visual state supplied to custom 3D node and link factories. */
@@ -386,7 +371,6 @@ export interface InternalTwoDConfig {
   nodeStyle: Required<TwoDNodeStyleConfig>;
   linkStyle: Required<TwoDLinkStyleConfig>;
   interaction: Required<TwoDInteractionConfig>;
-  largeGraph: Required<TwoDLargeGraphConfig>;
   linkLineDash?: (link: GraphLink) => number[];
   node?: TwoDConfig["node"];
   link?: TwoDConfig["link"];
@@ -401,7 +385,7 @@ export interface InternalThreeDConfig {
   linkObjectPositionUpdate?: ThreeDConfig["linkObjectPositionUpdate"];
 }
 
-export interface InternalCanvasConfig extends Omit<CanvasConfig, 'backgroundColor' | 'foregroundColor' | 'captionsKeys' | 'showPropertyKeyPrefix' | 'dimension' | 'layoutMode' | 'layoutOptions' | 'pinOnDragEnd' | 'nodeStyle' | 'linkStyle' | 'simulation' | 'interaction' | 'twoD' | 'threeD'> {
+export interface InternalCanvasConfig extends Omit<CanvasConfig, 'backgroundColor' | 'foregroundColor' | 'captionsKeys' | 'showPropertyKeyPrefix' | 'dimension' | 'layoutMode' | 'layoutOptions' | 'pinOnDragEnd' | 'nodeStyle' | 'linkStyle' | 'simulation' | 'interaction' | 'largeGraph' | 'twoD' | 'threeD'> {
   backgroundColor: string;
   foregroundColor: string;
   /** Normalized from `CanvasConfig.captionsKeys` — bare strings become `[key, false]`. */
@@ -415,7 +399,7 @@ export interface InternalCanvasConfig extends Omit<CanvasConfig, 'backgroundColo
   linkStyle: Required<LinkStyleConfig & TwoDLinkStyleConfig>;
   simulation: Required<SimulationConfig>;
   interaction: Required<InteractionConfig & TwoDInteractionConfig>;
-  largeGraph: Required<TwoDLargeGraphConfig>;
+  largeGraph: Required<LargeGraphConfig>;
   linkLineDash?: TwoDConfig["linkLineDash"];
   node?: TwoDConfig["node"];
   link?: TwoDConfig["link"];

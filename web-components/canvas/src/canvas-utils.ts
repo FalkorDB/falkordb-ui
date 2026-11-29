@@ -43,6 +43,10 @@ export const DEFAULT_CANVAS_FOREGROUND = '#1A1A1A';
 export const LINK_DISTANCE = 45;
 /** Default circle/sphere radius or half the square/cube side length (world units). */
 export const NODE_SIZE = 9;
+/** Selected border width is a small fraction of node size in 3D. */
+export const SELECTED_BORDER_SCALE = 1.05;
+/** Both renderers use the same normalized selected-halo envelope and opacity. */
+export const SELECTED_GLOW_OPACITY_SCALE = 0.9;
 /** Default link line width, in screen pixels (divided by globalScale so it stays constant while zooming) */
 export const LINK_WIDTH = 1;
 /** Default link label font size (world units — scales with zoom) */
@@ -50,6 +54,17 @@ export const LINK_FONT_SIZE = 6;
 /** Default link arrowhead length (world units — scales with zoom) */
 export const ARROW_SIZE = 8;
 const DEFAULT_LINK_CURVE_MULTIPLIER = 0.4;
+
+export function getSelectedNodeOutlineRadius(
+  nodeSize: number,
+  glowSpread: number,
+  glowMaxOpacity: number,
+): number {
+  if (glowSpread <= 0 || glowMaxOpacity <= 0) {
+    return nodeSize * SELECTED_BORDER_SCALE;
+  }
+  return (nodeSize * 1.2 + glowSpread * 1.25) * 1.1;
+}
 
 type NodePair = [number, number];
 

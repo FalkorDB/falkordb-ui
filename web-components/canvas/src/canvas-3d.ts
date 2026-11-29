@@ -17,8 +17,11 @@ import {
   ARROW_SIZE,
   LINK_DISTANCE,
   LINK_WIDTH,
+  SELECTED_BORDER_SCALE,
+  SELECTED_GLOW_OPACITY_SCALE,
   getContrastTextColor,
   getNodeDisplayText,
+  getSelectedNodeOutlineRadius,
   wrapVisibleLinks,
 } from "./canvas-utils.js";
 import { DEFAULT_LEVEL_DISTANCE, computeRadialPositions, computeTreePositions } from "./layouts.js";
@@ -179,7 +182,7 @@ export class Graph3D {
 
   private readonly shaftMaterials = new Map<string, THREE.LineBasicMaterial | THREE.MeshLambertMaterial>();
 
-  private readonly sphereGeometry = new THREE.SphereGeometry(1, 24, 16);
+  private readonly sphereGeometry = new THREE.SphereGeometry(1, 48, 24);
 
   private readonly boxGeometry = new THREE.BoxGeometry(2, 2, 2);
 
@@ -314,7 +317,7 @@ export class Graph3D {
   }
 
   private inView(position: { x?: number; y?: number; z?: number }, radius: number) {
-    const largeGraph = this.host.config.modeConfig.threeD.largeGraph;
+    const largeGraph = this.host.config.largeGraph;
     if (!largeGraph.enabled) return true;
     this.bounds.center.set(position.x ?? 0, position.y ?? 0, position.z ?? 0);
     this.bounds.radius = radius + Math.max(0, largeGraph.viewportPadding);
@@ -323,14 +326,16 @@ export class Graph3D {
 
   private syncNode(node: Node3D, parts: NodeParts) {
     const shapeRadius = node.shape === "square" ? Math.sqrt(3) : 1;
-    const glowRadius = (
-      node.size * SELECTED_OUTLINE_SCALE + this.host.config.nodeStyle.glowSpread * 1.25
-    ) * shapeRadius;
+    const nodeRadius = getSelectedNodeOutlineRadius(
+      node.size,
+      this.host.config.nodeStyle.glowSpread,
+      this.host.config.nodeStyle.glowMaxOpacity,
+    );
     const captionRadius = parts.label
       ? Math.hypot(parts.label.position.x, parts.label.position.y, parts.label.position.z) +
         parts.label.scale.length() / 2
       : 0;
-    const radius = Math.max(glowRadius, captionRadius);
+    const radius = Math.max(nodeRadius * shapeRadius, captionRadius);
     const nodeVisible = node.visible !== false;
     const inView = this.inView(node, radius);
     const factory = this.host.config.modeConfig.threeD.nodeObject;
@@ -370,16 +375,15 @@ export class Graph3D {
       const label = this.linkParts.get(link)?.label;
       if (label) this.syncLinkLabel(link, label);
     }
-    const { largeGraph } = this.host.config.modeConfig.threeD;
+    const largeGraph = this.host.config.largeGraph;
+    const { largeGraph: threeDLargeGraph } = this.host.config.modeConfig.threeD;
     const items = [];
-    if (largeGraph.enabled && largeGraph.nodeInstancing && this.host.data.nodes.length >= LARGE_GRAPH_NODE_THRESHOLD) {
+    if (largeGraph.enabled && threeDLargeGraph.nodeInstancing && this.host.data.nodes.length >= LARGE_GRAPH_NODE_THRESHOLD) {
       for (const node of this.host.data.nodes as Node3D[]) {
         const parts = this.nodeParts.get(node);
         if (!parts || node.visible === false || parts.customVisual || parts.renderState.selected || parts.body.material.opacity !== 1) continue;
         const shapeRadius = node.shape === "square" ? Math.sqrt(3) : 1;
-        const nodeRadius = (
-          node.size * SELECTED_OUTLINE_SCALE + this.host.config.nodeStyle.glowSpread * 1.25
-        ) * shapeRadius;
+        const nodeRadius = node.size * 1.05 * shapeRadius;
         if (!this.inView(node, nodeRadius)) continue;
         items.push({
           body: parts.body,
@@ -585,7 +589,7 @@ export class Graph3D {
   }
 
   private updateDetailVisibility() {
-    const { largeGraph } = this.host.config.modeConfig.threeD;
+    const largeGraph = this.host.config.largeGraph;
     const lowZoom = largeGraph.enabled && this.getZoom() <= largeGraph.lowZoomThreshold;
     const next = {
       nodes: !(lowZoom && largeGraph.skipLabelsAtLowZoom),
@@ -990,14 +994,15 @@ export class Graph3D {
     let frustumVisibleNodeBodies = 0;
     let totalNodeCaptions = 0;
     let frustumVisibleNodeCaptions = 0;
-    const largeGraph = this.host.config.modeConfig.threeD.largeGraph;
+    const largeGraph = this.host.config.largeGraph;
+    const { largeGraph: threeDLargeGraph } = this.host.config.modeConfig.threeD;
     for (const node of visibleNodes) {
       const parts = this.nodeParts.get(node);
       const body = parts?.customVisual ?? parts?.body;
       const instancedBody = !!parts
         && !parts.customVisual
         && largeGraph.enabled
-        && largeGraph.nodeInstancing
+        && threeDLargeGraph.nodeInstancing
         && this.host.data.nodes.length >= LARGE_GRAPH_NODE_THRESHOLD
         && !parts.renderState.selected
         && parts.body.material.opacity === 1;
@@ -1051,7 +1056,7 @@ export class Graph3D {
       totalLinks: visibleLinks.length,
       frustumVisibleLinkLabels,
       totalLinkLabels,
-      captionLimitEnabled: this.host.config.modeConfig.threeD.largeGraph.enabled,
+      captionLimitEnabled: largeGraph.enabled,
     };
   }
 
@@ -1443,7 +1448,11 @@ export class Graph3D {
 
     outline.visible = true;
     outline.scale.setScalar(state.selected
-      ? node.size * SELECTED_OUTLINE_SCALE + config.nodeStyle.glowSpread * 1.25
+      ? getSelectedNodeOutlineRadius(
+        node.size,
+        config.nodeStyle.glowSpread,
+        config.nodeStyle.glowMaxOpacity,
+      )
       : node.size * 1.05);
     const borderColor = node.borderColor ?? config.foregroundColor;
     if (parts.borderColor !== borderColor) {
@@ -1462,12 +1471,18 @@ export class Graph3D {
         red / 255, green / 255, blue / 255, THREE.SRGBColorSpace,
       );
       selectionOutline.uniforms.glowOpacity.value =
-        config.nodeStyle.glowMaxOpacity * 0.75 * opacity;
-      const outerRadius = node.size * SELECTED_OUTLINE_SCALE + config.nodeStyle.glowSpread * 1.25;
+        config.nodeStyle.glowSpread > 0
+          ? config.nodeStyle.glowMaxOpacity * SELECTED_GLOW_OPACITY_SCALE * opacity
+          : 0;
+      const outerRadius = getSelectedNodeOutlineRadius(
+        node.size,
+        config.nodeStyle.glowSpread,
+        config.nodeStyle.glowMaxOpacity,
+      );
       selectionOutline.uniforms.bodyFacingThreshold.value =
         Math.sqrt(Math.max(0, 1 - (node.size / outerRadius) ** 2));
       selectionOutline.uniforms.borderFacingThreshold.value =
-        Math.sqrt(Math.max(0, 1 - (node.size * SELECTED_OUTLINE_SCALE / outerRadius) ** 2));
+        Math.sqrt(Math.max(0, 1 - (node.size * SELECTED_BORDER_SCALE / outerRadius) ** 2));
       selectionOutline.uniforms.squareShape.value = node.shape === "square" ? 1 : 0;
       outline.material = selectionOutline;
       outline.renderOrder = 2;
@@ -1484,8 +1499,9 @@ export class Graph3D {
 
     if (parts.labelRevision !== this.labelRevision) {
       parts.labelRevision = this.labelRevision;
-      const largeGraph = config.modeConfig.threeD.largeGraph;
-      const showCaption = !largeGraph.enabled || this.host.data.nodes.length <= largeGraph.maxLabeledElements;
+      const largeGraph = config.largeGraph;
+      const { largeGraph: threeDLargeGraph } = config.modeConfig.threeD;
+      const showCaption = !largeGraph.enabled || this.host.data.nodes.length <= threeDLargeGraph.maxLabeledElements;
       const text = showCaption
         ? getNodeDisplayText(node, config.captionsKeys, config.showPropertyKeyPrefix)
         : "";
@@ -1546,6 +1562,8 @@ export class Graph3D {
         borderOpacity: { value: 1 },
         glowColor: { value: new THREE.Color() },
         glowOpacity: { value: 0 },
+        glowFalloffExponent: { value: 2 },
+        borderCoreThreshold: { value: 0.5 },
         bodyFacingThreshold: { value: 0 },
         borderFacingThreshold: { value: 0 },
         squareShape: { value: 0 },
@@ -1566,6 +1584,8 @@ export class Graph3D {
         uniform float borderOpacity;
         uniform vec3 glowColor;
         uniform float glowOpacity;
+        uniform float glowFalloffExponent;
+        uniform float borderCoreThreshold;
         uniform float bodyFacingThreshold;
         uniform float borderFacingThreshold;
         uniform float squareShape;
@@ -1577,14 +1597,20 @@ export class Graph3D {
           float bodyThreshold = mix(bodyFacingThreshold, 0.65, squareShape);
           float borderThreshold = mix(borderFacingThreshold, 0.15, squareShape);
           float borderInner = max(bodyThreshold, borderThreshold + 0.001);
-          float glowEdge = max(borderThreshold, 0.001);
           float borderBand = smoothstep(borderThreshold, borderInner, facing);
+          float surfaceRadiusRatio = sqrt(max(1.0 - facing * facing, 0.0));
+          float nodeRadiusRatio = sqrt(max(1.0 - bodyFacingThreshold * bodyFacingThreshold, 0.0));
+          float glowT = clamp(
+            (surfaceRadiusRatio - nodeRadiusRatio) / max(1.0 - nodeRadiusRatio, 0.001),
+            0.0,
+            1.0
+          );
           float glowBand = squareShape > 0.5
             ? 1.0 - smoothstep(0.0, bodyThreshold, facing)
-            : smoothstep(0.0, glowEdge, facing) *
-              (1.0 - smoothstep(glowEdge, borderInner, facing));
-          float alpha = max(borderOpacity * borderBand, glowOpacity * glowBand);
-          vec3 color = mix(glowColor, borderColor, borderBand);
+            : pow(1.0 - glowT, glowFalloffExponent);
+          float borderCore = step(borderCoreThreshold, borderBand);
+          float alpha = max(borderOpacity * borderCore, glowOpacity * glowBand);
+          vec3 color = mix(glowColor, borderColor, borderCore);
           gl_FragColor = vec4(color, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -1606,7 +1632,13 @@ export class Graph3D {
     const expandTime = node.expand?.[1];
     const duration = nodeStyle.glowDuration;
     const age = expandTime ? Math.max(0, Date.now() - expandTime.getTime()) : duration;
-    if (!expandTime || duration <= 0 || age >= duration) {
+    if (
+      !expandTime
+      || duration <= 0
+      || age >= duration
+      || nodeStyle.glowSpread <= 0
+      || nodeStyle.glowMaxOpacity <= 0
+    ) {
       if (parts.expansionGlow) {
         this.disposeNodeGlow(parts.expansionGlow);
         parts.expansionGlow = null;
@@ -1676,8 +1708,9 @@ export class Graph3D {
 
   private createLinkLabel(link: GraphLink): THREE.Object3D {
     const { config } = this.host;
-    const largeGraph = config.modeConfig.threeD.largeGraph;
-    if (largeGraph.enabled && this.host.data.links.length > largeGraph.maxLabeledElements) {
+    const largeGraph = config.largeGraph;
+    const { largeGraph: threeDLargeGraph } = config.modeConfig.threeD;
+    if (largeGraph.enabled && this.host.data.links.length > threeDLargeGraph.maxLabeledElements) {
       return new THREE.Object3D();
     }
 

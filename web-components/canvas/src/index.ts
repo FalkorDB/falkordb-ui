@@ -68,7 +68,7 @@ export type {
   CanvasConfig,
   TwoDConfig,
   ThreeDConfig,
-  TwoDLargeGraphConfig,
+  LargeGraphConfig,
   ThreeDLargeGraphConfig,
   ThreeDRenderState,
   GraphNode,

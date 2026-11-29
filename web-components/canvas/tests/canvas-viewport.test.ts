@@ -213,7 +213,7 @@ describe("onZoom updates culling bounds", () => {
     canvas.setConfig({
       width: 800,
       height: 600,
-      twoD: { largeGraph: { lowZoomThreshold: 0.5, viewportPadding: 10 } },
+      largeGraph: { lowZoomThreshold: 0.5, viewportPadding: 10 },
     });
     canvas.setData(SIMPLE_DATA);
 
@@ -242,7 +242,7 @@ describe("onZoom updates culling bounds", () => {
     canvas.setConfig({
       width: 800,
       height: 600,
-      twoD: { largeGraph: { lowZoomThreshold: 0.5, viewportPadding: 10 } },
+      largeGraph: { lowZoomThreshold: 0.5, viewportPadding: 10 },
     });
     canvas.setData(SIMPLE_DATA);
 
@@ -271,7 +271,7 @@ describe("onZoom updates culling bounds", () => {
     canvas.setConfig({
       width: 800,
       height: 600,
-      twoD: { largeGraph: { lowZoomThreshold: 0.5, viewportPadding: 10 } },
+      largeGraph: { lowZoomThreshold: 0.5, viewportPadding: 10 },
     });
     canvas.setData(SIMPLE_DATA);
 

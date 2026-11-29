@@ -1247,8 +1247,8 @@ describe("3D scene objects", () => {
     expect(`#${body.material.color.getHexString()}`).toBe("#ff0000");
     expect(body.geometry).toBeInstanceOf(SphereGeometry);
     expect((body.geometry as SphereGeometry).parameters).toMatchObject({
-      widthSegments: 24,
-      heightSegments: 16,
+      widthSegments: 48,
+      heightSegments: 24,
     });
     expect(outline.visible).toBe(true);
     expect(outline.material.opacity).toBe(1);
@@ -1262,22 +1262,64 @@ describe("3D scene objects", () => {
   it("matches the 2D border opacity for unselected nodes and strengthens selected outlines", async () => {
     const canvas = await canvasIn3D();
     const node = canvas.getGraphData().nodes[0];
+    node.size = 20;
     const unselected = nodeObject(canvas, 1).outline;
 
     expect(unselected.visible).toBe(true);
-    expect(unselected.scale.x).toBeCloseTo(node.size * 1.05);
+    expect(unselected.scale.x).toBeCloseTo(21);
     expect(unselected.material.opacity).toBe(1);
 
     canvas.setConfig({ isNodeSelected: current => current.id === 1 });
     const selected = nodeObject(canvas, 1).outline;
     expect(selected.visible).toBe(true);
     expect(selected.material).toBeInstanceOf(ShaderMaterial);
-    expect(selected.scale.x).toBeCloseTo(node.size * 1.2 + 12 * 1.25);
+    expect(selected.scale.x).toBeCloseTo(42.9);
     expect((selected.material as ShaderMaterial).uniforms.borderOpacity.value).toBe(1);
-    expect((selected.material as ShaderMaterial).uniforms.glowOpacity.value).toBeCloseTo(0.45);
+    expect((selected.material as ShaderMaterial).uniforms.glowOpacity.value).toBeCloseTo(0.54);
+    expect((selected.material as ShaderMaterial).uniforms.bodyFacingThreshold.value).toBeCloseTo(0.885);
+    expect((selected.material as ShaderMaterial).uniforms.borderFacingThreshold.value).toBeCloseTo(0.872);
     expect((nodeObject(canvas, 1).body.parent as Group).children
       .filter(child => child.name === "node-outline" || child.name === "selected-node-glow"))
       .toHaveLength(1);
+  });
+
+  it("uses a quadratic halo falloff and a separate border core for selected nodes", async () => {
+    const canvas = await canvasIn3D();
+    canvas.setConfig({ isNodeSelected: current => current.id === 1 });
+
+    const material = nodeObject(canvas, 1).outline.material as ShaderMaterial;
+
+    expect(material.uniforms.glowFalloffExponent.value).toBe(2);
+    expect(material.uniforms.borderCoreThreshold.value).toBe(0.5);
+  });
+
+  it("keeps only the selected border when the configured 3D glow spread is zero", async () => {
+    const canvas = await canvasIn3D();
+    const node = canvas.getGraphData().nodes[0];
+    node.size = 20;
+    canvas.setConfig({
+      isNodeSelected: current => current.id === 1,
+      nodeStyle: { glowSpread: 0 },
+    });
+
+    const { outline } = nodeObject(canvas, 1);
+    const material = outline.material as ShaderMaterial;
+
+    expect(outline.visible).toBe(true);
+    expect(outline.scale.x).toBeCloseTo(21);
+    expect(material.uniforms.borderOpacity.value).toBe(1);
+    expect(material.uniforms.glowOpacity.value).toBe(0);
+  });
+
+  it("does not render a 3D expansion pulse when the configured glow spread is zero", async () => {
+    const canvas = await canvasIn3D();
+    const node = canvas.getGraphData().nodes[0];
+    node.expand = [true, new Date()];
+    canvas.setConfig({ nodeStyle: { glowSpread: 0 } });
+
+    const root = nodeObject(canvas, 1).body.parent as Group;
+
+    expect(root.children.some(child => child.name === "expansion-node-glow")).toBe(false);
   });
 
   it("renders a persistent selection halo and an expansion pulse with dim opacity", async () => {
@@ -1302,8 +1344,8 @@ describe("3D scene objects", () => {
     Reflect.apply(expansionGlow!.onBeforeRender, expansionGlow, []);
     expect(outline.visible).toBe(true);
     expect(material.uniforms.glowColor.value.getHexString()).toBe("3b82f6");
-    expect(material.uniforms.glowOpacity.value).toBeCloseTo(0.09);
-    expect(outline.scale.x).toBeCloseTo(node.size * 1.2 + 12 * 1.25);
+    expect(material.uniforms.glowOpacity.value).toBeCloseTo(0.108);
+    expect(outline.scale.x).toBeCloseTo((node.size * 1.2 + 12 * 1.25) * 1.1);
     expect(material.transparent).toBe(true);
     expect(material.depthWrite).toBe(false);
     expect(expansionGlow!.visible).toBe(true);
@@ -1331,8 +1373,8 @@ describe("3D scene objects", () => {
 
     expect(outline.geometry).toBeInstanceOf(BoxGeometry);
     expect(material.uniforms.glowColor.value.getHexString()).toBe("010203");
-    expect(material.uniforms.glowOpacity.value).toBeCloseTo(0.6);
-    expect(outline.scale.x).toBeCloseTo(node.size * 1.2 + 20 * 1.25);
+    expect(material.uniforms.glowOpacity.value).toBeCloseTo(0.72);
+    expect(outline.scale.x).toBeCloseTo((node.size * 1.2 + 20 * 1.25) * 1.1);
   });
 
   it("fades the 3D expansion pulse across its configured duration", async () => {
@@ -1451,7 +1493,8 @@ describe("3D scene objects", () => {
     canvas.setConfig({
       isNodeSelected: () => true,
       nodeStyle: { glowSpread: 200 },
-      threeD: { largeGraph: { enabled: true, viewportPadding: 0, maxLabeledElements: 0 } },
+      largeGraph: { enabled: true, viewportPadding: 0 },
+      threeD: { largeGraph: { maxLabeledElements: 0 } },
     });
     const node = canvas.getGraphData().nodes[0];
     const camera = last3D().cameraObject;
@@ -1474,7 +1517,7 @@ describe("3D scene objects", () => {
     canvas.setConfig({
       isNodeSelected: () => true,
       nodeStyle: { glowSpread: 20 },
-      threeD: { largeGraph: { enabled: true, viewportPadding: 0 } },
+      largeGraph: { enabled: true, viewportPadding: 0 },
     });
     canvas.threeD.setCameraState({
       position: { x: 1000, y: 0, z: 1000 },
@@ -1553,7 +1596,7 @@ describe("3D scene objects", () => {
     nodes[2].visible = true;
     last3D().controlsChanged();
     expect(batches()).toHaveLength(2);
-    canvas.setConfig({ threeD: { largeGraph: { enabled: false } } });
+    canvas.setConfig({ largeGraph: { enabled: false } });
     expect(batches()).toHaveLength(0);
     expect(first.body.visible).toBe(true);
     expect(third.body.visible).toBe(true);
@@ -1593,7 +1636,7 @@ describe("3D scene objects", () => {
 
   it("defers offscreen captions and selection work until the camera reveals the node", async () => {
     const canvas = await canvasIn3D();
-    canvas.setConfig({ captionsKeys: ["name"], threeD: { largeGraph: { lowZoomThreshold: 0 } } });
+    canvas.setConfig({ captionsKeys: ["name"], largeGraph: { lowZoomThreshold: 0 } });
     const node = canvas.getGraphData().nodes[0];
     Object.assign(node, { x: 10000, y: 0, z: 0 });
     const name = vi.fn(() => "offscreen");
@@ -1620,7 +1663,7 @@ describe("3D scene objects", () => {
   it("applies deferred dimming and caption changes when a node moves back onscreen", async () => {
     const canvas = await canvasIn3D();
     last3D().callback("onEngineTick")();
-    canvas.setConfig({ captionsKeys: ["name"], threeD: { largeGraph: { lowZoomThreshold: 0 } } });
+    canvas.setConfig({ captionsKeys: ["name"], largeGraph: { lowZoomThreshold: 0 } });
     const node = canvas.getGraphData().nodes[0];
     const { body, caption } = nodeObject(canvas, 1);
     Object.assign(node, { x: 10000, y: 0, z: 0 });
@@ -1646,7 +1689,7 @@ describe("3D scene objects", () => {
 
   it("culls behind the camera and restores captions when culling is disabled", async () => {
     const canvas = await canvasIn3D();
-    canvas.setConfig({ threeD: { largeGraph: { lowZoomThreshold: 0 } } });
+    canvas.setConfig({ largeGraph: { lowZoomThreshold: 0 } });
     const node = canvas.getGraphData().nodes[0];
     const { caption } = nodeObject(canvas, 1);
     Object.assign(node, { x: 0, y: 0, z: 10000 });
@@ -1660,13 +1703,13 @@ describe("3D scene objects", () => {
     last3D().controlsChanged();
     expect(caption!.visible).toBe(false);
 
-    canvas.setConfig({ threeD: { largeGraph: { enabled: false } } });
+    canvas.setConfig({ largeGraph: { enabled: false } });
     expect(caption!.visible).toBe(true);
   });
 
   it("keeps edge captions and honors world-space viewport padding", async () => {
     const canvas = await canvasIn3D();
-    canvas.setConfig({ threeD: { largeGraph: { lowZoomThreshold: 0 } } });
+    canvas.setConfig({ largeGraph: { lowZoomThreshold: 0 } });
     const node = canvas.getGraphData().nodes[0];
     Object.assign(node, { x: 500, y: 0, z: 0 });
     const { caption } = nodeObject(canvas, 1);
@@ -1675,13 +1718,13 @@ describe("3D scene objects", () => {
     node.x = 10000;
     last3D().controlsChanged();
     expect(caption!.visible).toBe(false);
-    canvas.setConfig({ threeD: { largeGraph: { viewportPadding: 10000 } } });
+    canvas.setConfig({ largeGraph: { viewportPadding: 10000 } });
     expect(caption!.visible).toBe(true);
   });
 
   it("culls link captions at their actual midpoint, not at their endpoints", async () => {
     const canvas = await canvasIn3D();
-    canvas.setConfig({ threeD: { largeGraph: { lowZoomThreshold: 0 } } });
+    canvas.setConfig({ largeGraph: { lowZoomThreshold: 0 } });
     const link = canvas.getGraphData().links[0];
     const factory = linkLabelFactory();
     const label = factory(link);
@@ -1699,7 +1742,7 @@ describe("3D scene objects", () => {
 
   it("uses the curved link midpoint for caption culling", async () => {
     const canvas = await canvasIn3D();
-    canvas.setConfig({ threeD: { largeGraph: { lowZoomThreshold: 0 } } });
+    canvas.setConfig({ largeGraph: { lowZoomThreshold: 0 } });
     const link = canvas.getGraphData().links[0];
     const factory = linkLabelFactory();
     const label = factory(link);
@@ -1714,7 +1757,7 @@ describe("3D scene objects", () => {
 
   it("reveals deferred captions when resizing widens the camera view", async () => {
     const canvas = await canvasIn3D();
-    canvas.setConfig({ threeD: { largeGraph: { lowZoomThreshold: 0 } } });
+    canvas.setConfig({ largeGraph: { lowZoomThreshold: 0 } });
     const node = canvas.getGraphData().nodes[0];
     Object.assign(node, { x: 2000, y: 0, z: 0 });
     const { body, caption } = nodeObject(canvas, 1);
@@ -1757,10 +1800,10 @@ describe("3D scene objects", () => {
     expect(last3D().callback("linkDirectionalArrowLength")(link)).toBe(0);
     expect(last3D().callsTo("linkWidth")).toHaveLength(widths);
 
-    canvas.setConfig({ threeD: { largeGraph: { skipLabelsAtLowZoom: false } } });
+    canvas.setConfig({ largeGraph: { skipLabelsAtLowZoom: false } });
     expect(caption!.visible).toBe(true);
     expect(linkLabel.visible).toBe(false);
-    canvas.setConfig({ threeD: { largeGraph: { enabled: false } } });
+    canvas.setConfig({ largeGraph: { enabled: false } });
     expect(linkLabel.visible).toBe(true);
     expect(last3D().callback("linkDirectionalArrowLength")(link)).toBeGreaterThan(0);
   });
@@ -1828,7 +1871,7 @@ describe("3D scene objects", () => {
 
     expect(first.body.geometry).toBe(second.body.geometry);
     expect(first.body.geometry).toBe(first.outline.geometry);
-    expect(first.body.geometry.getAttribute("position").count).toBe(425);
+    expect(first.body.geometry.getAttribute("position").count).toBe(1225);
     expect(first.body.scale.x).toBe(10);
     expect(second.body.scale.x).toBe(30);
     expect(first.outline.scale.x).toBe(10.5);
@@ -2746,10 +2789,8 @@ describe("3D custom renderers and links", () => {
 
   it("trims dashed links before target nodes and arrowheads, including curved and low-zoom paths", async () => {
     const canvas = createCanvas();
-    setThreeDConfig(canvas, {
-      linkDashPattern: () => [200, 1],
-      largeGraph: { lowZoomThreshold: 0 },
-    });
+    setThreeDConfig(canvas, { linkDashPattern: () => [200, 1] });
+    canvas.setConfig({ largeGraph: { lowZoomThreshold: 0 } });
     canvas.setData(structuredClone(DATA));
     await canvas.setDimension("3d");
 
@@ -2790,7 +2831,7 @@ describe("3D custom renderers and links", () => {
     shaft.dispose();
     shaft.material.dispose();
 
-    canvas.setConfig({ threeD: { largeGraph: { lowZoomThreshold: 1000, skipArrowsAtLowZoom: true } } });
+    canvas.setConfig({ largeGraph: { lowZoomThreshold: 1000, skipArrowsAtLowZoom: true } });
     link.__curve = undefined;
     const refreshedObject = factory(link);
     const refreshedLine = refreshedObject.getObjectByProperty("type", "LineSegments") as LineSegments;

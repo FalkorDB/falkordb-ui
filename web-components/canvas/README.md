@@ -270,14 +270,16 @@ layout settings, captions, and event handlers remain shared.
 
 #### Renderer-specific options
 
-- `twoD.largeGraph`: Canvas viewport culling and low-zoom drawing controls.
+- `largeGraph`: shared enable, padding, low-zoom threshold, and detail-skipping controls for both renderers.
+- `threeD.largeGraph`: 3D-only caption limit and node instancing controls.
 - `twoD.linkLineDash(link)`: Canvas dash pattern returned as a `number[]`.
 - `twoD.node` / `twoD.link`: Canvas drawing and pointer-area callbacks.
-- `threeD.largeGraph`: controls CPU-side offscreen styling/caption work,
-  low-zoom detail skipping, and opaque node instancing. `maxLabeledElements`
-  defaults to `1000`; `viewportPadding` defaults to `0`; low-zoom options and
-  instancing default to enabled. Native Three.js frustum culling stays active
-  regardless of this group's `enabled` setting.
+- `largeGraph.enabled` controls the renderer-specific CPU culling and low-zoom
+  optimisations in both dimensions. Native Three.js frustum culling remains
+  active in 3D regardless of this setting.
+- `threeD.largeGraph.maxLabeledElements` defaults to `1000`, and
+  `threeD.largeGraph.nodeInstancing` defaults to `true`. These 3D-only settings
+  are retained while switching dimensions.
 - `threeD.linkWidth`: unselected 3D link width in world units; defaults to `0`
   (the existing hairline). The configured width and selected-link emphasis also
   apply to dashed links.
@@ -372,8 +374,8 @@ In 3D:
 - Nodes are spheres (cubes for `shape: 'square'`) with the caption underneath; selected nodes get an outline in their border color and selected links are drawn thicker. Individual captions are limited when either node or link count exceeds `threeD.largeGraph.maxLabeledElements` (default `1000`); the renderer continues to use Three.js frustum culling independently.
 - A node that was already pinned before dragging returns to its starting position; with `pinOnDragEnd` enabled, an unpinned node is pinned at its drop position.
 - Custom `twoD.node` / `twoD.link` canvas renderers, `twoD.linkLineDash` and the expand glow apply to 2D only.
-- With 3D large-graph optimization enabled, offscreen node styling and caption calculations are deferred, offscreen captions are hidden, and offscreen link-caption opacity updates are deferred. Camera movement, resize, simulation ticks and data/style changes refresh visibility; pending node changes are applied on re-entry. Bounds include caption extent and `threeD.largeGraph.viewportPadding` (world units) to avoid clipping edge labels. All nodes and links remain in the simulation, and native Three.js frustum culling remains active.
-- `threeD.largeGraph` low-zoom settings hide labels and arrows at or below `lowZoomThreshold` and restore them when zooming in. `getZoom()` uses camera distance in 3D, not a 2D screen scale. Disable the relevant 3D optimization or `skip*AtLowZoom` setting to keep details visible. Hover tooltips remain available.
+- With `largeGraph.enabled`, offscreen 3D node styling and caption calculations are deferred, offscreen captions are hidden, and offscreen link-caption opacity updates are deferred. Camera movement, resize, simulation ticks and data/style changes refresh visibility; pending node changes are applied on re-entry. Bounds include caption extent and root `largeGraph.viewportPadding` (world units) to avoid clipping edge labels. All nodes and links remain in the simulation, and native Three.js frustum culling remains active.
+- Root `largeGraph` low-zoom settings hide labels and arrows at or below `lowZoomThreshold` in both dimensions and restore them when zooming in. In 3D, `getZoom()` uses camera distance, not a 2D screen scale. Disable `largeGraph.enabled` or the relevant `skip*AtLowZoom` setting to keep details visible. Hover tooltips remain available.
 
 Settled 3D scenes stop drawing after 150 ms without activity. Pointer input,
 camera controls, camera transitions, data/style updates and resizing wake the
@@ -400,7 +402,7 @@ remain as raycast/drag targets; captions keep their current renderer. Selected
 nodes retain individual bodies and outlines to preserve their contour/depth
 behavior. Transparent/dimmed bodies retain individual meshes so Three.js can
 sort them for blending. Disable this path with `threeD.largeGraph.nodeInstancing: false`
-(or `threeD.largeGraph.enabled: false`). This is node-body instancing, not link batching:
+(or the shared `largeGraph.enabled: false`). This is node-body instancing, not link batching:
 links, arrowheads and captions still have per-element draw costs, and physics and
 interaction-object counts do not shrink.
 
@@ -767,40 +769,33 @@ while (true) {
 2. **Static graphs**: Use a deterministic layout (`setLayout('tree')`) to avoid simulation overhead
 3. **Custom rendering**: Optimize 2D `twoD.node` / `twoD.link` callbacks and 3D `threeD.nodeObject` / `threeD.linkObject` factories
 4. **Viewport**: Use `canvas.twoD.getViewport()` and `canvas.twoD.setViewport()` to preserve the 2D view when updating data; use the 3D camera methods for 3D.
-5. **Very large 2D graphs**: Enable viewport culling via `twoD.largeGraph` (see below)
+5. **Very large graphs**: Configure shared viewport culling via root `largeGraph` (see below)
 
-## 2D Large-Graph Optimizations
+## Shared Large-Graph Configuration
 
-For 2D graphs with thousands of nodes and links, enable the built-in viewport
-culling and low-zoom draw-skipping optimizations via `twoD.largeGraph`.
+Use root `largeGraph` to configure viewport culling and low-zoom draw-skipping
+for both renderers. `threeD.largeGraph` contains only the 3D-specific caption
+limit and node instancing settings.
 
-> **2D only:** These optimizations are applied by the default Canvas renderer. If you provide custom
+> **2D custom rendering:** The shared settings are applied by the default Canvas renderer. If you provide custom
 > `twoD.node.nodeCanvasObject` / `twoD.link.linkCanvasObject` callbacks, the library will not cull or skip
 > drawing for those elements automatically. Implement equivalent viewport culling and
 > low-zoom checks in your custom renderer if needed.
 
 ```typescript
 canvas.setConfig({
-  twoD: {
-    largeGraph: {
-      enabled: true,           // master switch (true by default)
-      viewportPadding: 50,     // world-unit padding around the visible viewport (default: 0)
-      lowZoomThreshold: 0.5,    // zoom level below which expensive details are skipped
-      skipLabelsAtLowZoom: true,      // skip node labels at low zoom (default: true)
-      skipArrowsAtLowZoom: true,      // skip link arrowheads at low zoom (default: true)
-      skipLinkLabelsAtLowZoom: true,  // skip link relationship labels at low zoom (default: true)
-    },
+  largeGraph: {
+    enabled: true,           // master switch (true by default)
+    viewportPadding: 50,     // world-unit padding around the visible viewport (default: 0)
+    lowZoomThreshold: 0.5,   // zoom level below which expensive details are skipped
+    skipLabelsAtLowZoom: true,
+    skipArrowsAtLowZoom: true,
+    skipLinkLabelsAtLowZoom: true,
   },
   threeD: {
     largeGraph: {
-      enabled: true,
       maxLabeledElements: 1000,
       nodeInstancing: true,
-      viewportPadding: 50,
-      lowZoomThreshold: 1,
-      skipLabelsAtLowZoom: true,
-      skipArrowsAtLowZoom: true,
-      skipLinkLabelsAtLowZoom: true,
     },
   },
 });
@@ -827,13 +822,11 @@ Node and link shapes are always drawn so the overall graph structure remains vis
 ```typescript
 // Good starting point for graphs with 1,000 – 10,000+ elements
 canvas.setConfig({
-  twoD: {
-    largeGraph: {
-      enabled: true,
-      viewportPadding: 100,  // pre-render elements slightly off-screen to avoid pop-in
-      lowZoomThreshold: 0.4, // tune to match your typical minimum zoom
-    }
-  }
+  largeGraph: {
+    enabled: true,
+    viewportPadding: 100,  // pre-render elements slightly off-screen to avoid pop-in
+    lowZoomThreshold: 0.4, // tune to match your typical minimum zoom
+  },
 });
 ```
 

@@ -193,7 +193,8 @@ describe("node rendering", () => {
       width: 800,
       height: 600,
       captionsKeys: [["name", true]],
-      twoD: { largeGraph: { lowZoomThreshold: 0.5 }, nodeStyle: { captionPosition: "inside" } },
+      largeGraph: { lowZoomThreshold: 0.5 },
+      twoD: { nodeStyle: { captionPosition: "inside" } },
     });
     canvas.setData({
       nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: { name: "Alice" } }],
@@ -218,7 +219,8 @@ describe("node rendering", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       captionsKeys: [["name", true]],
-      twoD: { largeGraph: { enabled: false }, nodeStyle: { captionPosition: "inside" } },
+      largeGraph: { enabled: false },
+      twoD: { nodeStyle: { captionPosition: "inside" } },
     });
     const caption = "A long caption that should not be truncated";
     canvas.setData({
@@ -261,7 +263,7 @@ describe("node rendering", () => {
 
   it("does not render an auto-sized inside caption when the usable radius is non-positive", () => {
     const canvas = createCanvas();
-    canvas.setConfig({ twoD: { largeGraph: { enabled: false }, nodeStyle: { captionPosition: "inside" } } });
+    canvas.setConfig({ largeGraph: { enabled: false }, twoD: { nodeStyle: { captionPosition: "inside" } } });
     canvas.setData({
       nodes: [{ id: 1, labels: [], visible: true, color: "#f00", size: 0.5, data: {} }],
       links: [],
@@ -281,7 +283,8 @@ describe("node rendering", () => {
     canvas.setConfig({
       captionsKeys: ["name"],
       isNodeSelected: () => selected,
-      twoD: { largeGraph: { enabled: false }, nodeStyle: { captionPosition: "inside", textFillRatio: 0, fontSize: 6 } },
+      largeGraph: { enabled: false },
+      twoD: { nodeStyle: { captionPosition: "inside", textFillRatio: 0, fontSize: 6 } },
     });
     canvas.setData({
       nodes: [{ id: 1, labels: [], visible: true, color: "#f00", size: 2, data: { name: "abc" } }],
@@ -328,7 +331,8 @@ describe("node rendering", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       captionsKeys: ["name"],
-      twoD: { largeGraph: { enabled: false }, nodeStyle: { captionPosition: "inside", textFillRatio: 0, fontSize: 6 } },
+      largeGraph: { enabled: false },
+      twoD: { nodeStyle: { captionPosition: "inside", textFillRatio: 0, fontSize: 6 } },
     });
     canvas.setData({
       nodes: [{ id: 1, labels: [], visible: true, color: "#f00", size: 9, data: { name: "abcd efgh ijkl" } }],
@@ -363,7 +367,8 @@ describe("node rendering", () => {
     canvas.setConfig({
       captionsKeys: ["name"],
       isNodeSelected: () => selected,
-      twoD: { largeGraph: { enabled: false }, nodeStyle: { captionPosition: "inside", textFillRatio: 0, fontSize: 6 } },
+      largeGraph: { enabled: false },
+      twoD: { nodeStyle: { captionPosition: "inside", textFillRatio: 0, fontSize: 6 } },
     });
     canvas.setData({
       nodes: [{ id: 1, labels: [], visible: true, color: "#f00", size: 9, data: { name: "abcd efgh ijkl" } }],
@@ -400,7 +405,8 @@ describe("node rendering", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       captionsKeys: ["name"],
-      twoD: { largeGraph: { enabled: false }, nodeStyle: { captionPosition: "inside", textFillRatio: 0, fontSize: 6 } },
+      largeGraph: { enabled: false },
+      twoD: { nodeStyle: { captionPosition: "inside", textFillRatio: 0, fontSize: 6 } },
     });
     canvas.setData({
       nodes: [{ id: 1, labels: [], visible: true, color: "#f00", size: 7, data: { name: "abcdefghijk" } }],
@@ -426,10 +432,8 @@ describe("node rendering", () => {
     canvas.setConfig({
       width: 800,
       height: 600,
-      twoD: {
-        nodeStyle: { captionPosition: "inside", textFillRatio: 0, fontSize: 3 },
-        largeGraph: { lowZoomThreshold: 0.5 },
-      },
+      twoD: { nodeStyle: { captionPosition: "inside", textFillRatio: 0, fontSize: 3 } },
+      largeGraph: { lowZoomThreshold: 0.5 },
       captionsKeys: [["name", true]],
     });
     canvas.setData({
@@ -462,7 +466,7 @@ describe("node rendering", () => {
     canvas.setConfig({
       captionsKeys: [["name", true]],
       foregroundColor: "#345678",
-      twoD: { largeGraph: { enabled: false } },
+      largeGraph: { enabled: false },
     });
     canvas.setData({
       nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: { name: "Alice" } }],
@@ -486,7 +490,7 @@ describe("node rendering", () => {
     canvas.setConfig({
       captionsKeys: [["name", true]],
       foregroundColor: "#345678",
-      twoD: { largeGraph: { enabled: false } },
+      largeGraph: { enabled: false },
     });
     canvas.setConfig({ twoD: { nodeStyle: { captionPosition: "inside" } } });
     canvas.setData({
@@ -529,7 +533,8 @@ describe("node rendering", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       captionsKeys: [["name", true]],
-      twoD: { largeGraph: { enabled: false }, nodeStyle: { captionPosition: side, captionGap: 3, fontSize: 5 } },
+      largeGraph: { enabled: false },
+      twoD: { nodeStyle: { captionPosition: side, captionGap: 3, fontSize: 5 } },
     });
     canvas.setData({
       nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: { name: "Alice" } }],
@@ -601,6 +606,8 @@ describe("node rendering", () => {
 
     const instance = getLastInstance();
     const [selectedNode, unselectedNode] = canvas.getGraphData().nodes;
+    selectedNode.size = 20;
+    unselectedNode.size = 20;
     selectedNode.expand = [false, new Date(0)];
     unselectedNode.expand = [false, new Date(0)];
     instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
@@ -615,6 +622,11 @@ describe("node rendering", () => {
 
     expect(selectedStyles.some((style) => style.includes("59, 130, 246"))).toBe(true);
     expect(unselectedStyles.some((style) => style.includes("59, 130, 246"))).toBe(false);
+    expect(Math.max(...selectedCtx.arc.mock.calls.map((call) => call[2]))).toBeCloseTo(42.9);
+    expect(Math.max(...selectedStyles
+      .filter((style) => style.includes("59, 130, 246"))
+      .map((style) => Number(style.slice(style.lastIndexOf(",") + 1, -1)))))
+      .toBeGreaterThan(0.4);
   });
 
   it("overlays the yellow expansion pulse on a selected node's blue halo", () => {
@@ -701,7 +713,7 @@ describe("node rendering", () => {
     canvas.setConfig({
       width: 800,
       height: 600,
-      twoD: { largeGraph: { lowZoomThreshold: 0.5, viewportPadding: 10 } },
+      largeGraph: { lowZoomThreshold: 0.5, viewportPadding: 10 },
     });
     canvas.setData({
       nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: {} }],
@@ -731,9 +743,9 @@ describe("node rendering", () => {
       height: 600,
       isNodeSelected: () => true,
       nodeStyle: { glowSpread: 30 },
+      largeGraph: { lowZoomThreshold: 0, skipLabelsAtLowZoom: false },
       twoD: {
         nodeStyle: { captionPosition: "inside" },
-        largeGraph: { lowZoomThreshold: 0, skipLabelsAtLowZoom: false },
       },
     });
     canvas.setData({
@@ -758,7 +770,7 @@ describe("node rendering", () => {
       width: 800,
       height: 600,
       captionsKeys: [["Name", false]], // non-exact match (case-insensitive includes)
-      twoD: { largeGraph: { lowZoomThreshold: 0.5 } },
+      largeGraph: { lowZoomThreshold: 0.5 },
     });
     canvas.setData({
       nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: { displayName: "Hello" } }],
@@ -787,7 +799,7 @@ describe("node rendering", () => {
       width: 800,
       height: 600,
       captionsKeys: ["Name"], // bare string → fuzzy, case-insensitive match
-      twoD: { largeGraph: { lowZoomThreshold: 0.5 } },
+      largeGraph: { lowZoomThreshold: 0.5 },
     });
     canvas.setData({
       nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: { displayName: "Hello" } }],
@@ -815,7 +827,7 @@ describe("node rendering", () => {
       width: 800,
       height: 600,
       captionsKeys: [["nonexistent", true]],
-      twoD: { largeGraph: { lowZoomThreshold: 0.5 } },
+      largeGraph: { lowZoomThreshold: 0.5 },
     });
     canvas.setData({
       nodes: [{ id: 42, labels: ["A"], visible: true, color: "#f00", data: { x: "y" } }],
@@ -871,7 +883,8 @@ describe("node label caching", () => {
       width: 800,
       height: 600,
       captionsKeys: [["name", true]],
-      twoD: { largeGraph: { lowZoomThreshold: 0.5 }, nodeStyle: { captionPosition: "inside" } },
+      largeGraph: { lowZoomThreshold: 0.5 },
+      twoD: { nodeStyle: { captionPosition: "inside" } },
     });
     canvas.setData({
       nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: { name: "test", title: "other" } }],
@@ -937,7 +950,7 @@ describe("link rendering", () => {
     { curve: 0.5, loop: true, selected: true },
   ])("ends the 2D stroke behind its arrow tip: %o", ({ curve, loop, selected }) => {
     const canvas = createCanvas();
-    canvas.setConfig({ twoD: { largeGraph: { lowZoomThreshold: 0 } }, isLinkSelected: () => selected });
+    canvas.setConfig({ largeGraph: { lowZoomThreshold: 0 }, isLinkSelected: () => selected });
     canvas.setData({
       nodes: [
         { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },
@@ -1055,7 +1068,7 @@ describe("link rendering", () => {
 
   it("renders link label", () => {
     const canvas = createCanvas();
-    canvas.setConfig({ width: 800, height: 600, twoD: { largeGraph: { lowZoomThreshold: 0.5 } } });
+    canvas.setConfig({ width: 800, height: 600, largeGraph: { lowZoomThreshold: 0.5 } });
     canvas.setData({
       nodes: [
         { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },
@@ -1089,7 +1102,7 @@ describe("link rendering", () => {
     canvas.setConfig({
       width: 800,
       height: 600,
-      twoD: { largeGraph: { lowZoomThreshold: 2, viewportPadding: 10 } },
+      largeGraph: { lowZoomThreshold: 2, viewportPadding: 10 },
     });
     canvas.setData({
       nodes: [
@@ -1156,7 +1169,7 @@ describe("link rendering", () => {
 
   it("uses the configured link text size while preserving per-link overrides", () => {
     const canvas = createCanvas();
-    canvas.setConfig({ twoD: { largeGraph: { enabled: false } } });
+    canvas.setConfig({ largeGraph: { enabled: false } });
     canvas.setData({
       nodes: [
         { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },

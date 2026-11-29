@@ -135,10 +135,34 @@
       background: #fff;
       border-top: 1px solid #e2e8f0;
       display: flex;
+      flex-flow: row wrap;
       align-items: center;
       justify-content: space-between;
+      gap: 6px 16px;
       font-size: 12px;
       color: #64748b;
+    }
+
+    #selected-info {
+      display: flex;
+      flex: 1 1 auto;
+      flex-flow: row wrap;
+      align-items: center;
+      gap: 4px 16px;
+      min-width: 0;
+    }
+
+    .status-item {
+      flex: 0 1 auto;
+    }
+
+    #footer-message {
+      min-width: 0;
+    }
+
+    #zoom-info {
+      margin-left: auto;
+      white-space: nowrap;
     }
 
     /* ===== Sidebar Sections ===== */
@@ -472,7 +496,7 @@
       <div class="sidebar-scope-label">Shared / Root</div>
 
       <details class="sidebar-section">
-        <summary>Node Style</summary>
+        <summary>Shared Node Style</summary>
         <div class="section-body">
           <div class="field-row">
             <div class="field">
@@ -521,7 +545,7 @@
       </details>
 
       <details class="sidebar-section">
-        <summary>Link Style</summary>
+        <summary>Shared Link Style</summary>
         <div class="section-body">
           <div class="field-row">
             <div class="field">
@@ -579,7 +603,7 @@
       </details>
 
       <details class="sidebar-section">
-        <summary>Interaction</summary>
+        <summary>Shared Interaction</summary>
         <div class="section-body">
           <div class="field-row">
             <div class="field">
@@ -634,10 +658,52 @@
         </div>
       </details>
 
+      <details class="sidebar-section">
+        <summary>Large Graph (shared)</summary>
+        <div class="section-body">
+          <div class="field-row">
+            <div class="field-inline">
+              <input type="checkbox" checked id="lg-enabled">
+              <label for="lg-enabled">Enable Optimizations</label>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="lg-viewportPadding">Viewport Pad</label>
+              <input type="number" id="lg-viewportPadding" value="0" min="0" max="500" step="10">
+            </div>
+            <div class="field">
+              <label for="lg-lowZoomThreshold">Low Zoom Threshold</label>
+              <input type="number" id="lg-lowZoomThreshold" value="0.5" min="0.05" max="5" step="0.05">
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field-inline">
+              <input type="checkbox" id="lg-skipLabelsAtLowZoom" checked>
+              <label for="lg-skipLabelsAtLowZoom">Skip Labels</label>
+            </div>
+            <div class="field-inline">
+              <input type="checkbox" id="lg-skipArrowsAtLowZoom" checked>
+              <label for="lg-skipArrowsAtLowZoom">Skip Arrows</label>
+            </div>
+            <div class="field-inline">
+              <input type="checkbox" id="lg-skipLinkLabelsAtLowZoom" checked>
+              <label for="lg-skipLinkLabelsAtLowZoom">Skip Link Labels</label>
+            </div>
+          </div>
+          <button class="btn-primary btn-sm" onclick="applyLargeGraph()">Apply Shared Large Graph</button>
+          <div id="lg-debug" class="debug-panel">
+            <div>Zoom: <span id="lg-debug-zoom">-</span> | Culling: <span id="lg-debug-culling-zoom">-</span></div>
+            <div>Low-zoom: <span id="lg-debug-low-zoom">-</span> (≤ <span id="lg-debug-threshold">-</span>)</div>
+            <div>Visible: <span id="lg-debug-nodes">-</span> nodes | <span id="lg-debug-links">-</span> links</div>
+          </div>
+        </div>
+      </details>
+
       <div class="sidebar-scope-label">2D</div>
 
       <details class="sidebar-section">
-        <summary>Node Style</summary>
+        <summary>2D Node Rendering</summary>
         <div class="section-body">
           <div class="field-row">
             <div class="field">
@@ -662,7 +728,7 @@
       </details>
 
       <details class="sidebar-section">
-        <summary>Link Style</summary>
+        <summary>2D Link Geometry</summary>
         <div class="section-body">
           <div class="field-row">
             <div class="field">
@@ -699,7 +765,7 @@
       </details>
 
       <details class="sidebar-section">
-        <summary>Interaction</summary>
+        <summary>2D Interaction</summary>
         <div class="section-body">
           <div class="field-row">
             <div class="field">
@@ -715,52 +781,10 @@
         </div>
       </details>
 
-      <details class="sidebar-section">
-        <summary>Large Graph</summary>
-        <div class="section-body">
-          <div class="field-row">
-            <div class="field-inline">
-              <input type="checkbox" checked id="lg-enabled">
-              <label for="lg-enabled">Enable Culling</label>
-            </div>
-          </div>
-          <div class="field-row">
-            <div class="field">
-              <label for="lg-viewportPadding">Viewport Pad</label>
-              <input type="number" id="lg-viewportPadding" value="0" min="0" max="500" step="10">
-            </div>
-            <div class="field">
-              <label for="lg-lowZoomThreshold">Low Zoom Threshold</label>
-              <input type="number" id="lg-lowZoomThreshold" value="0.5" min="0.05" max="1" step="0.05">
-            </div>
-          </div>
-          <div class="field-row">
-            <div class="field-inline">
-              <input type="checkbox" id="lg-skipLabelsAtLowZoom" checked>
-              <label for="lg-skipLabelsAtLowZoom">Skip Labels</label>
-            </div>
-            <div class="field-inline">
-              <input type="checkbox" id="lg-skipArrowsAtLowZoom" checked>
-              <label for="lg-skipArrowsAtLowZoom">Skip Arrows</label>
-            </div>
-            <div class="field-inline">
-              <input type="checkbox" id="lg-skipLinkLabelsAtLowZoom" checked>
-              <label for="lg-skipLinkLabelsAtLowZoom">Skip Link Labels</label>
-            </div>
-          </div>
-          <button class="btn-primary btn-sm" onclick="applyLargeGraph()">Apply 2D Large Graph</button>
-          <div id="lg-debug" class="debug-panel">
-            <div>Zoom: <span id="lg-debug-zoom">-</span> | Culling: <span id="lg-debug-culling-zoom">-</span></div>
-            <div>Low-zoom: <span id="lg-debug-low-zoom">-</span> (≤ <span id="lg-debug-threshold">-</span>)</div>
-            <div>Visible: <span id="lg-debug-nodes">-</span> nodes | <span id="lg-debug-links">-</span> links</div>
-          </div>
-        </div>
-      </details>
-
       <div class="sidebar-scope-label">3D</div>
 
       <details class="sidebar-section">
-        <summary>Link Style & Large Graph</summary>
+        <summary>3D Link Rendering & Large Graph</summary>
         <div class="section-body">
           <div class="field-row">
             <div class="field">
@@ -771,35 +795,11 @@
               <label for="td-maxLabeledElements">Max Labeled Elements</label>
               <input type="number" id="td-maxLabeledElements" value="1000" min="0" max="10000" step="100">
             </div>
-            <div class="field">
-              <label for="td-viewportPadding">Viewport Pad</label>
-              <input type="number" id="td-viewportPadding" value="0" min="0" max="500" step="10">
-            </div>
-            <div class="field">
-              <label for="td-lowZoomThreshold">Low Zoom Threshold</label>
-              <input type="number" id="td-lowZoomThreshold" value="1" min="0.05" max="5" step="0.05">
-            </div>
           </div>
           <div class="field-row">
             <div class="field-inline">
-              <input type="checkbox" checked id="td-enabled">
-              <label for="td-enabled">Enable 3D Optimizations</label>
-            </div>
-            <div class="field-inline">
               <input type="checkbox" checked id="td-nodeInstancing">
               <label for="td-nodeInstancing">Node Instancing</label>
-            </div>
-            <div class="field-inline">
-              <input type="checkbox" checked id="td-skipLabelsAtLowZoom">
-              <label for="td-skipLabelsAtLowZoom">Skip Labels</label>
-            </div>
-            <div class="field-inline">
-              <input type="checkbox" checked id="td-skipArrowsAtLowZoom">
-              <label for="td-skipArrowsAtLowZoom">Skip Arrows</label>
-            </div>
-            <div class="field-inline">
-              <input type="checkbox" checked id="td-skipLinkLabelsAtLowZoom">
-              <label for="td-skipLinkLabelsAtLowZoom">Skip Link Labels</label>
             </div>
           </div>
           <button class="btn-primary btn-sm" onclick="applyThreeDConfig()">Apply 3D Config</button>
@@ -888,8 +888,8 @@
           </div>
           <div class="canvas-control-group" id="selection-controls">
             <span class="separator" id="delete-separator" style="display:none"></span>
-            <button class="btn-warning btn-sm" id="btn-delete-node" style="display:none" onclick="deleteSelectedNode()">Delete Node</button>
-            <button class="btn-warning btn-sm" id="btn-delete-link" style="display:none" onclick="deleteSelectedLink()">Delete Link</button>
+            <button class="btn-warning btn-sm" id="btn-delete-node" style="display:none" onclick="deleteSelectedNode()">Delete Selected Nodes</button>
+            <button class="btn-warning btn-sm" id="btn-delete-link" style="display:none" onclick="deleteSelectedLink()">Delete Selected Links</button>
           </div>
         </div>
         <falkordb-canvas id="graph"></falkordb-canvas>
@@ -899,7 +899,10 @@
 
     <!-- ===== Status Bar ===== -->
     <footer class="status-bar">
-      <span id="selected-info">Click on a node or link to see details</span>
+      <div id="selected-info" aria-live="polite">
+        <span class="status-item">Click on a node or link to see details</span>
+      </div>
+      <span id="footer-message" aria-live="polite"></span>
       <span id="zoom-info"></span>
     </footer>
 
@@ -1001,12 +1004,12 @@
         <tr><td><code>contrastThreshold</code></td><td>number</td><td>0.5</td><td>Text contrast threshold</td></tr>
       </table>
 
-      <h4>2D Large Graph (<code>twoD.largeGraph</code>)</h4>
+      <h4>Shared Large Graph (<code>largeGraph</code>)</h4>
       <table>
         <tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr>
-        <tr><td><code>enabled</code></td><td>boolean</td><td>true</td><td>Enable 2D viewport culling</td></tr>
+        <tr><td><code>enabled</code></td><td>boolean</td><td>true</td><td>Enable CPU-side culling and low-zoom optimizations in either dimension</td></tr>
         <tr><td><code>viewportPadding</code></td><td>number</td><td>0</td><td>Extra cull padding (world units)</td></tr>
-        <tr><td><code>lowZoomThreshold</code></td><td>number</td><td>1</td><td>Skip details at this zoom or below</td></tr>
+        <tr><td><code>lowZoomThreshold</code></td><td>number</td><td>1</td><td>Skip details at this zoom or below in either dimension</td></tr>
         <tr><td><code>skipLabelsAtLowZoom</code></td><td>boolean</td><td>true</td><td>Skip node labels</td></tr>
         <tr><td><code>skipArrowsAtLowZoom</code></td><td>boolean</td><td>true</td><td>Skip arrowheads</td></tr>
         <tr><td><code>skipLinkLabelsAtLowZoom</code></td><td>boolean</td><td>true</td><td>Skip link labels</td></tr>
@@ -1016,14 +1019,8 @@
       <table>
         <tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr>
         <tr><td><code>linkWidth</code></td><td>number</td><td>0</td><td>Unselected tube width in world units; zero uses the hairline default.</td></tr>
-        <tr><td><code>largeGraph.enabled</code></td><td>boolean</td><td>true</td><td>Enable CPU-side frustum checks, caption limits, and instancing (native frustum culling remains active).</td></tr>
-        <tr><td><code>largeGraph.maxLabeledElements</code></td><td>number</td><td>1000</td><td>Maximum number of node/link elements with individual captions.</td></tr>
-        <tr><td><code>largeGraph.nodeInstancing</code></td><td>boolean</td><td>true</td><td>Batch eligible opaque node bodies at 1,000+ nodes.</td></tr>
-        <tr><td><code>largeGraph.viewportPadding</code></td><td>number</td><td>0</td><td>World-unit padding for CPU-side offscreen bounds.</td></tr>
-        <tr><td><code>largeGraph.lowZoomThreshold</code></td><td>number</td><td>1</td><td>Skip optional details at this zoom or below.</td></tr>
-        <tr><td><code>largeGraph.skipLabelsAtLowZoom</code></td><td>boolean</td><td>true</td><td>Skip node captions.</td></tr>
-        <tr><td><code>largeGraph.skipArrowsAtLowZoom</code></td><td>boolean</td><td>true</td><td>Skip link arrowheads.</td></tr>
-        <tr><td><code>largeGraph.skipLinkLabelsAtLowZoom</code></td><td>boolean</td><td>true</td><td>Skip relationship captions.</td></tr>
+        <tr><td><code>threeD.largeGraph.maxLabeledElements</code></td><td>number</td><td>1000</td><td>Maximum number of node/link elements with individual captions.</td></tr>
+        <tr><td><code>threeD.largeGraph.nodeInstancing</code></td><td>boolean</td><td>true</td><td>Batch eligible opaque node bodies at 1,000+ nodes.</td></tr>
       </table>
 
       <h4>Top-Level Config</h4>
@@ -1039,9 +1036,10 @@
         <tr><td><code>layoutMode</code></td><td>string</td><td>'force'</td><td>Layout algorithm</td></tr>
         <tr><td><code>isNodeSelected</code></td><td>function</td><td>undefined</td><td>(node) => boolean</td></tr>
         <tr><td><code>isLinkSelected</code></td><td>function</td><td>undefined</td><td>(link) => boolean</td></tr>
+        <tr><td><code>largeGraph</code></td><td>object</td><td>{}</td><td>Shared culling and low-zoom settings for both dimensions</td></tr>
         <tr><td><code>twoD.linkLineDash</code></td><td>function</td><td>undefined</td><td>(link) => number[]</td></tr>
-        <tr><td><code>twoD</code></td><td>object</td><td>{}</td><td>2D styles, renderers, and culling</td></tr>
-        <tr><td><code>threeD</code></td><td>object</td><td>{}</td><td>3D Three.js renderers, diagnostics, and link styles</td></tr>
+        <tr><td><code>twoD</code></td><td>object</td><td>{}</td><td>2D-only styles, renderers, and interaction options</td></tr>
+        <tr><td><code>threeD</code></td><td>object</td><td>{}</td><td>3D-only renderers, tuning, and link styles</td></tr>
       </table>
 
       <h4>Layout Options (<code>layoutOptions</code>)</h4>
@@ -1378,16 +1376,14 @@
     window.applyLargeGraph = () => {
       const enabled = document.getElementById('lg-enabled').checked;
       canvas.setConfig({
-        twoD: {
-          largeGraph: {
+        largeGraph: {
           enabled,
           viewportPadding: parseInt(document.getElementById('lg-viewportPadding').value),
           lowZoomThreshold: parseFloat(document.getElementById('lg-lowZoomThreshold').value),
           skipLabelsAtLowZoom: document.getElementById('lg-skipLabelsAtLowZoom').checked,
           skipArrowsAtLowZoom: document.getElementById('lg-skipArrowsAtLowZoom').checked,
           skipLinkLabelsAtLowZoom: document.getElementById('lg-skipLinkLabelsAtLowZoom').checked,
-          }
-        }
+        },
       });
       if (enabled && canvas.getDimension() === '2d' && !lgDebugInterval) {
         lgDebugInterval = setInterval(window.updateLgDebug, 200);
@@ -1404,14 +1400,8 @@
         threeD: {
           linkWidth: parseFloat(document.getElementById('td-linkWidth').value),
           largeGraph: {
-            enabled: document.getElementById('td-enabled').checked,
             maxLabeledElements: parseInt(document.getElementById('td-maxLabeledElements').value),
             nodeInstancing: document.getElementById('td-nodeInstancing').checked,
-            viewportPadding: parseInt(document.getElementById('td-viewportPadding').value),
-            lowZoomThreshold: parseFloat(document.getElementById('td-lowZoomThreshold').value),
-            skipLabelsAtLowZoom: document.getElementById('td-skipLabelsAtLowZoom').checked,
-            skipArrowsAtLowZoom: document.getElementById('td-skipArrowsAtLowZoom').checked,
-            skipLinkLabelsAtLowZoom: document.getElementById('td-skipLinkLabelsAtLowZoom').checked,
           },
         },
       });
@@ -1493,28 +1483,78 @@
     };
 
     // --- Selection state ---
-    let selectedNode = null;
-    let selectedLink = null;
+    let selectedElements = [];
     let hoveredNode = null;
     let hoveredLink = null;
+    let pendingNodeClick = null;
+    const NODE_CLICK_DELAY_MS = 300;
+
+    function isLink(element) {
+      return 'source' in element;
+    }
+
+    function getSelectedNodes() {
+      return selectedElements.filter((element) => !isLink(element));
+    }
+
+    function getSelectedLinks() {
+      return selectedElements.filter(isLink);
+    }
+
+    function updateSelection(element, additive) {
+      if (!additive) {
+        selectedElements = [element];
+        return;
+      }
+
+      const alreadySelected = selectedElements.find((selected) => (
+        isLink(selected) === isLink(element) && selected.id === element.id
+      ));
+      selectedElements = alreadySelected
+        ? selectedElements.filter((selected) => selected !== alreadySelected)
+        : [...selectedElements, element];
+    }
+
+    function selectElement(element, additive) {
+      updateSelection(element, additive);
+      updateDeleteButtons();
+      updateSelectionStyles();
+      updateInteractionInfo();
+    }
+
+    function clearPendingNodeClick() {
+      if (!pendingNodeClick) return;
+      clearTimeout(pendingNodeClick.timer);
+      pendingNodeClick = null;
+    }
+
+    function flushPendingNodeClick() {
+      const pendingClick = pendingNodeClick;
+      if (!pendingClick) return;
+      clearTimeout(pendingClick.timer);
+      pendingNodeClick = null;
+      pendingClick.select();
+    }
 
     function updateDeleteButtons() {
       const sep = document.getElementById('delete-separator');
       const btnNode = document.getElementById('btn-delete-node');
       const btnLink = document.getElementById('btn-delete-link');
-      btnNode.style.display = selectedNode ? '' : 'none';
-      btnLink.style.display = selectedLink ? '' : 'none';
-      sep.style.display = (selectedNode || selectedLink) ? '' : 'none';
+      const hasSelectedNodes = getSelectedNodes().length > 0;
+      const hasSelectedLinks = getSelectedLinks().length > 0;
+      btnNode.style.display = hasSelectedNodes ? '' : 'none';
+      btnLink.style.display = hasSelectedLinks ? '' : 'none';
+      sep.style.display = (hasSelectedNodes || hasSelectedLinks) ? '' : 'none';
     }
 
     function updateSelectionStyles() {
       canvas.setConfig({
         isNodeSelected: (node) => Boolean(
-          (selectedNode && node.id === selectedNode.id)
+          selectedElements.some((element) => !isLink(element) && node.id === element.id)
           || (hoveredNode && node.id === hoveredNode.id)
         ),
         isLinkSelected: (link) => Boolean(
-          (selectedLink && link.id === selectedLink.id)
+          selectedElements.some((element) => isLink(element) && link.id === element.id)
           || (hoveredLink && link.id === hoveredLink.id)
         ),
       });
@@ -1522,37 +1562,133 @@
 
     function updateInteractionInfo() {
       const info = document.getElementById('selected-info');
-      if (hoveredNode) info.textContent = `Hovered node: ${hoveredNode.data.name || hoveredNode.id}`;
-      else if (hoveredLink) info.textContent = `Hovered link: ${hoveredLink.relationship}`;
-      else if (selectedNode) info.textContent = `Node: ${selectedNode.data.name || selectedNode.id} (${selectedNode.labels.join(', ')})`;
-      else if (selectedLink) info.textContent = `Link: ${selectedLink.relationship}`;
-      else info.textContent = 'Click on a node or link to see details';
+      const entries = [];
+      if (hoveredNode) entries.push(`Hovered node: ${hoveredNode.data.name || hoveredNode.id}`);
+      else if (hoveredLink) entries.push(`Hovered link: ${hoveredLink.relationship}`);
+      if (selectedElements.length > 0) {
+        const selectedNames = selectedElements.map((element) => (
+          isLink(element) ? element.relationship : element.data.name || element.id
+        ));
+        entries.push(`Selected: ${selectedNames.join(', ')}`);
+      }
+      const expandedNodes = canvas.getGraphData().nodes.filter((node) => node.expand?.[0]);
+      if (expandedNodes.length > 0) {
+        const expandedNames = expandedNodes.map((node) => node.data.name || node.id);
+        entries.push(`Expanded: ${expandedNames.join(', ')}`);
+      }
+      const visibleEntries = entries.length > 0
+        ? entries
+        : ['Click on a node or link to see details'];
+      info.replaceChildren(...visibleEntries.map((entry) => {
+        const item = document.createElement('span');
+        item.className = 'status-item';
+        item.textContent = entry;
+        return item;
+      }));
     }
 
-    window.deleteSelectedNode = () => {
-      if (!selectedNode) return;
-      const data = canvas.getData();
-      const id = selectedNode.id;
-      data.nodes = data.nodes.filter(n => n.id !== id);
-      data.links = data.links.filter(l => l.source !== id && l.target !== id);
-      selectedNode = null;
-      updateDeleteButtons();
-      canvas.setGraphData(data);
-      updateSelectionStyles();
-      updateInteractionInfo();
-    };
+    function setFooterMessage(message) {
+      document.getElementById('footer-message').textContent = message;
+    }
 
-    window.deleteSelectedLink = () => {
-      if (!selectedLink) return;
+    function toggleNodeExpansion(node) {
+      const expanded = !node.expand[0];
+      node.expand = [expanded, new Date()];
+      canvas.refresh();
+      updateInteractionInfo();
+    }
+
+    function handleNodeClick(node, event) {
+      if (pendingNodeClick?.nodeId === node.id) {
+        clearPendingNodeClick();
+        toggleNodeExpansion(node);
+        return;
+      }
+      flushPendingNodeClick();
+      const additive = event.ctrlKey || event.shiftKey;
+      const pendingClick = {
+        nodeId: node.id,
+        timer: null,
+        select: () => selectElement(node, additive),
+      };
+      pendingClick.timer = setTimeout(() => {
+        if (pendingNodeClick !== pendingClick) return;
+        pendingNodeClick = null;
+        pendingClick.select();
+      }, NODE_CLICK_DELAY_MS);
+      pendingNodeClick = pendingClick;
+    }
+
+    function handleLinkClick(link, event) {
+      flushPendingNodeClick();
+      selectElement(link, event.ctrlKey || event.shiftKey);
+    }
+
+    function handleBackgroundClick(event) {
+      if (event?.ctrlKey || event?.shiftKey) {
+        flushPendingNodeClick();
+        return;
+      }
+      clearPendingNodeClick();
+      selectedElements = [];
+      updateDeleteButtons();
+      updateSelectionStyles();
+      updateInteractionInfo();
+    }
+
+    function deleteSelectedNode() {
+      const selectedNodes = getSelectedNodes();
+      if (selectedNodes.length === 0) return;
       const data = canvas.getData();
-      const id = selectedLink.id;
-      data.links = data.links.filter(l => l.id !== id);
-      selectedLink = null;
+      const ids = new Set(selectedNodes.map((node) => node.id));
+      data.nodes = data.nodes.filter((node) => !ids.has(node.id));
+      data.links = data.links.filter((link) => !ids.has(link.source) && !ids.has(link.target));
+      selectedElements = selectedElements.filter((element) => (
+        isLink(element)
+          ? !ids.has(element.source) && !ids.has(element.target)
+          : !ids.has(element.id)
+      ));
       updateDeleteButtons();
       canvas.setGraphData(data);
       updateSelectionStyles();
       updateInteractionInfo();
-    };
+    }
+
+    function deleteSelectedLink() {
+      const selectedLinks = getSelectedLinks();
+      if (selectedLinks.length === 0) return;
+      const data = canvas.getData();
+      const ids = new Set(selectedLinks.map((link) => link.id));
+      data.links = data.links.filter((link) => !ids.has(link.id));
+      selectedElements = selectedElements.filter((element) => (
+        !isLink(element) || !ids.has(element.id)
+      ));
+      updateDeleteButtons();
+      canvas.setGraphData(data);
+      updateSelectionStyles();
+      updateInteractionInfo();
+    }
+
+    function deleteSelection() {
+      if (selectedElements.length === 0) return;
+      const selectedNodes = getSelectedNodes();
+      const selectedLinks = getSelectedLinks();
+      const nodeIds = new Set(selectedNodes.map((node) => node.id));
+      const linkIds = new Set(selectedLinks.map((link) => link.id));
+      const data = canvas.getData();
+      data.nodes = data.nodes.filter((node) => !nodeIds.has(node.id));
+      data.links = data.links.filter((link) => (
+        !linkIds.has(link.id) && !nodeIds.has(link.source) && !nodeIds.has(link.target)
+      ));
+      selectedElements = [];
+      updateDeleteButtons();
+      canvas.setGraphData(data);
+      updateSelectionStyles();
+      updateInteractionInfo();
+    }
+
+    window.deleteSelectedNode = deleteSelectedNode;
+    window.deleteSelectedLink = deleteSelectedLink;
 
     window.duplicateGraph = () => {
       const data = canvas.getData();
@@ -1579,9 +1715,9 @@
     window.changeDimension = async (dimension) => {
       try {
         await canvas.setDimension(dimension);
-        document.getElementById('selected-info').textContent = `Showing ${dimension.toUpperCase()}`;
+        setFooterMessage(`Showing ${dimension.toUpperCase()}`);
       } catch (error) {
-        document.getElementById('selected-info').textContent = `Could not switch to ${dimension.toUpperCase()}: ${error.message}`;
+        setFooterMessage(`Could not switch to ${dimension.toUpperCase()}: ${error.message}`);
         console.error('Dimension switch error:', error);
       }
       updateDimensionControls();
@@ -1662,11 +1798,10 @@
       const domain = document.getElementById('domain-input').value.trim() || 'https://browser.falkordb.com';
       const graphName = document.getElementById('graph-name').value.trim();
       const query = document.getElementById('query-input').value.trim();
-
       if (!graphName || !query) { alert('Provide both a graph name and a query.'); return; }
       saveToStorage();
 
-      document.getElementById('selected-info').textContent = 'Sending query...';
+      setFooterMessage('Sending query...');
       const graphData = { nodes: [], links: [] };
       const base = domain.replace(/\/+$/, '');
       const url = `${base}/api/graph/${encodeURIComponent(graphName)}?query=${encodeURIComponent(query)}`;
@@ -1725,9 +1860,9 @@
         }
 
         canvas.setData(graphData);
-        document.getElementById('selected-info').textContent = `Loaded ${graphData.nodes.length} nodes and ${graphData.links.length} links`;
+        setFooterMessage(`Loaded ${graphData.nodes.length} nodes and ${graphData.links.length} links`);
       } catch (error) {
-        document.getElementById('selected-info').textContent = `Error: ${error.message}`;
+        setFooterMessage(`Error: ${error.message}`);
         console.error('Query error:', error);
       }
     };
@@ -1798,35 +1933,17 @@
 
     canvas.setConfig({
       isNodeSelected: (node) => Boolean(
-        (selectedNode && node.id === selectedNode.id)
+        selectedElements.some((element) => !isLink(element) && node.id === element.id)
         || (hoveredNode && node.id === hoveredNode.id)
       ),
       isLinkSelected: (link) => Boolean(
-        (selectedLink && link.id === selectedLink.id)
+        selectedElements.some((element) => isLink(element) && link.id === element.id)
         || (hoveredLink && link.id === hoveredLink.id)
       ),
       eventHandlers: {
-        onNodeClick: (node) => {
-          selectedNode = node;
-          selectedLink = null;
-          updateDeleteButtons();
-          updateSelectionStyles();
-          updateInteractionInfo();
-        },
-        onLinkClick: (link) => {
-          selectedLink = link;
-          selectedNode = null;
-          updateDeleteButtons();
-          updateSelectionStyles();
-          updateInteractionInfo();
-        },
-        onBackgroundClick: () => {
-          selectedNode = null;
-          selectedLink = null;
-          updateDeleteButtons();
-          updateSelectionStyles();
-          updateInteractionInfo();
-        },
+        onNodeClick: handleNodeClick,
+        onLinkClick: handleLinkClick,
+        onBackgroundClick: handleBackgroundClick,
         onNodeHover: (node) => {
           hoveredNode = node;
           if (node) hoveredLink = null;
@@ -1876,8 +1993,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-        if (selectedNode) { window.deleteSelectedNode(); }
-        else if (selectedLink) { window.deleteSelectedLink(); }
+        deleteSelection();
       }
     });
 

@@ -180,7 +180,7 @@ describe("viewport culling", () => {
 
   it("culling is disabled when largeGraph.enabled is false — offscreen nodes are still drawn", () => {
     const canvas = createCanvas();
-    canvas.setConfig({ width: 800, height: 600, twoD: { largeGraph: { enabled: false } } });
+    canvas.setConfig({ width: 800, height: 600, largeGraph: { enabled: false } });
     canvas.setData(SIMPLE_DATA);
 
     const instance = getLastInstance();
@@ -251,9 +251,9 @@ describe("viewport culling", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       width: 800, height: 600,
+      largeGraph: { viewportPadding: 0, skipLabelsAtLowZoom: false },
       twoD: {
         nodeStyle: { captionPosition: side, captionGap: 60 },
-        largeGraph: { viewportPadding: 0, skipLabelsAtLowZoom: false },
       },
     });
     canvas.setData(SIMPLE_DATA);
@@ -283,9 +283,9 @@ describe("viewport culling", () => {
       width: 800, height: 600,
       captionsKeys: [["name", true]],
       isNodeSelected: () => selected,
+      largeGraph: { viewportPadding: 0, skipLabelsAtLowZoom: false },
       twoD: {
         nodeStyle: { captionPosition: "left", captionGap: 20 },
-        largeGraph: { viewportPadding: 0, skipLabelsAtLowZoom: false },
       },
     });
     canvas.setData(SIMPLE_DATA);
@@ -337,7 +337,7 @@ describe("viewport culling", () => {
     canvas.setConfig({
       width: 800,
       height: 600,
-      twoD: { largeGraph: { viewportPadding: 100 } },
+      largeGraph: { viewportPadding: 100 },
     });
     canvas.setData(SIMPLE_DATA);
 
@@ -385,7 +385,7 @@ describe("viewport culling", () => {
     expect(ctx1.arc).not.toHaveBeenCalled();
 
     // Disable culling
-    canvas.setConfig({ twoD: { largeGraph: { enabled: false } } });
+    canvas.setConfig({ largeGraph: { enabled: false } });
 
     // Now the same offscreen node should be drawn
     const ctx2 = createCtxSpy();
@@ -398,7 +398,7 @@ describe("viewport culling", () => {
     canvas.setConfig({
       width: 800,
       height: 600,
-      twoD: { largeGraph: { viewportPadding: 50 } },
+      largeGraph: { viewportPadding: 50 },
     });
     canvas.setData(SIMPLE_DATA);
 
@@ -406,7 +406,7 @@ describe("viewport culling", () => {
     setupInstanceDimensions(instance);
 
     // Update only viewportPadding — enabled should remain true
-    canvas.setConfig({ twoD: { largeGraph: { viewportPadding: 200 } } });
+    canvas.setConfig({ largeGraph: { viewportPadding: 200 } });
 
     const data = canvas.getGraphData();
     data.nodes[0].x = -5000;
@@ -570,7 +570,8 @@ describe("low-zoom draw skipping", () => {
       const canvas = createCanvas();
       canvas.setConfig({
         captionsKeys: ["name"],
-        threeD: { largeGraph: { enabled: false, maxLabeledElements: 1 } },
+        largeGraph: { enabled: false },
+        threeD: { largeGraph: { maxLabeledElements: 1 } },
       });
       canvas.setData(create3DData());
       await canvas.setDimension("3d");
@@ -599,7 +600,8 @@ describe("low-zoom draw skipping", () => {
       const canvas = createCanvas();
       canvas.setConfig({
         captionsKeys: ["name"],
-        threeD: { largeGraph: { enabled: true, maxLabeledElements: 1 } },
+        largeGraph: { enabled: true },
+        threeD: { largeGraph: { maxLabeledElements: 1 } },
       });
       canvas.setData(create3DData());
       await canvas.setDimension("3d");
@@ -624,7 +626,8 @@ describe("low-zoom draw skipping", () => {
         : { linkObject: () => new Group() };
       const canvas = createCanvas();
       canvas.setConfig({
-        threeD: { largeGraph: { enabled: true, lowZoomThreshold: 0 }, ...visualConfig },
+        largeGraph: { enabled: true, lowZoomThreshold: 0 },
+        threeD: visualConfig,
       });
       canvas.setData(create3DData());
       await canvas.setDimension("3d");
@@ -811,9 +814,9 @@ describe("low-zoom draw skipping", () => {
     canvas.setConfig({
       width: 800,
       height: 600,
-      twoD: { largeGraph: {
+      largeGraph: {
         lowZoomThreshold: 0.5,
-      } },
+      },
     });
     canvas.setData(SIMPLE_DATA);
 
@@ -847,9 +850,9 @@ describe("low-zoom draw skipping", () => {
     canvas.setConfig({
       width: 800,
       height: 600,
-      twoD: { largeGraph: {
+      largeGraph: {
         lowZoomThreshold: 0.8,
-      } },
+      },
     });
     canvas.setData(SIMPLE_DATA);
 
@@ -881,9 +884,9 @@ describe("low-zoom draw skipping", () => {
     canvas.setConfig({
       width: 800,
       height: 600,
-      twoD: { largeGraph: {
+      largeGraph: {
         lowZoomThreshold: 0.5,
-      } },
+      },
     });
     canvas.setData(SIMPLE_DATA);
 
@@ -918,9 +921,9 @@ describe("low-zoom draw skipping", () => {
     canvas.setConfig({
       width: 800,
       height: 600,
-      twoD: { largeGraph: {
+      largeGraph: {
         lowZoomThreshold: 0.5,
-      } },
+      },
     });
     canvas.setData(SIMPLE_DATA);
 
@@ -956,7 +959,7 @@ describe("getCullingStats", () => {
 
   it("returns disabled with no bounds when largeGraph is not enabled", () => {
     const canvas = createCanvas();
-    canvas.setConfig({ width: 800, height: 600, twoD: { largeGraph: { enabled: false } } });
+    canvas.setConfig({ width: 800, height: 600, largeGraph: { enabled: false } });
     canvas.setData(SIMPLE_DATA);
 
     const stats = canvas.twoD.getCullingStats();
@@ -1008,9 +1011,9 @@ describe("getCullingStats", () => {
     canvas.setConfig({
       width: 800,
       height: 600,
+      largeGraph: { viewportPadding: 0, skipLabelsAtLowZoom: false },
       twoD: {
         nodeStyle: { captionPosition: "left", captionGap: 60 },
-        largeGraph: { viewportPadding: 0, skipLabelsAtLowZoom: false },
       },
     });
     canvas.setData(SIMPLE_DATA);

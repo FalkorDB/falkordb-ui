@@ -6,8 +6,10 @@ aliases: update call sites and TypeScript imports before upgrading.
 
 ## 1.0.0 release notes
 
-- Shared configuration stays at the top level; 2D and 3D options move under
-  `twoD` and `threeD`.
+- Shared configuration stays at the top level; dimension-specific options move
+  under `twoD` and `threeD`.
+- Large-graph controls shared by both renderers use root `largeGraph`.
+  `threeD.largeGraph` contains only the 3D caption limit and node instancing.
 - Glow settings are shared: move `twoD.nodeStyle.glow*` to `nodeStyle.glow*`.
   The expansion glow default changes from blue to yellow (`[255, 234, 167]`),
   and `nodeStyle.selectedGlowColor` adds a persistent blue selection halo.
@@ -27,6 +29,9 @@ aliases: update call sites and TypeScript imports before upgrading.
 at the top level, and renderer-only options move under `twoD` or `threeD`.
 The 2D/3D groups are independently retained when switching dimensions, and
 partial nested updates preserve sibling settings.
+Replace imports of `TwoDLargeGraphConfig` with `LargeGraphConfig`.
+`ThreeDLargeGraphConfig` now contains only the 3D-specific caption limit and
+node-instancing options.
 
 ```typescript
 // Before
@@ -41,12 +46,15 @@ canvas.setConfig({
 // After (Canvas 1.0.0)
 canvas.setConfig({
   nodeStyle: { fontFamily: 'SofiaSans' }, // shared by both renderers
+  largeGraph: { enabled: true },
   twoD: {
     nodeStyle: { fontSize: 2 },
     linkStyle: { edgeGap: 4 },
     interaction: { linkHitWidth: 12 },
-    largeGraph: { enabled: true },
     linkLineDash: (link) => link.relationship === 'KNOWS' ? [8, 4] : [],
+  },
+  threeD: {
+    largeGraph: { maxLabeledElements: 1000, nodeInstancing: true },
   },
 });
 ```
@@ -54,8 +62,7 @@ canvas.setConfig({
 Move the following 2D-only settings into `twoD`:
 
 - Canvas-only fields of `nodeStyle`, `linkStyle`, and `interaction`
-- 2D viewport/low-zoom `largeGraph` settings, `linkLineDash`, and custom Canvas
-  `node` / `link` renderers
+- `linkLineDash` and custom Canvas `node` / `link` renderers
 
 Glow settings are shared between renderers and belong in top-level `nodeStyle`.
 For example, move `twoD.nodeStyle.glowColor` to `nodeStyle.glowColor` and set
@@ -65,12 +72,14 @@ Shared font family/weight fields in `nodeStyle` and `linkStyle`, shared
 interaction settings, simulation, selection/dimming predicates, layout options,
 captions, and event handlers remain at the top level.
 
-Move the existing 3D large-graph controls into `threeD.largeGraph`, including
-`enabled`, `nodeInstancing`, `viewportPadding`, `lowZoomThreshold`, and the
-`skip*AtLowZoom` settings. Add `maxLabeledElements` there to control the caption
-limit (default `1000`). This preserves the existing 3D culling, instancing, and
-low-zoom behavior independently of `twoD.largeGraph`; Three.js native frustum
-culling remains active even when the 3D CPU-side optimizations are disabled.
+Large-graph settings are shared across dimensions. Put `enabled`,
+`viewportPadding`, `lowZoomThreshold`, and the `skip*AtLowZoom` settings at the
+root in `largeGraph`; a single value controls both renderers and remains
+unchanged when switching dimensions. If migrating from a version that used
+`twoD.largeGraph` or repeated these shared fields under `threeD.largeGraph`,
+move them to the root. Keep the 3D-only `maxLabeledElements` and `nodeInstancing`
+under `threeD.largeGraph`. Three.js native frustum culling remains active even
+when the shared CPU-side optimizations are disabled.
 
 Other 3D-only configuration belongs under `threeD`: `nodeObject`, `linkObject`,
 `linkObjectPositionUpdate`, `linkDashPattern`, and `linkWidth`.
@@ -174,7 +183,7 @@ bodies, node captions, links, and link labels, plus their totals and whether
 the caption limit is enabled. It traverses scene drawables and checks actual
 geometry/sprite bounds, including partial intersections; collect these
 diagnostics on demand rather than each animation frame. Three.js performs native frustum culling in addition to the Canvas's CPU-side
-bounds checks. `threeD.largeGraph.enabled` controls those CPU-side optimizations
+bounds checks. Root `largeGraph.enabled` controls those CPU-side optimizations
 and the caption limit; disabling it does not disable native culling or remove
 nodes or links from the force simulation.
 

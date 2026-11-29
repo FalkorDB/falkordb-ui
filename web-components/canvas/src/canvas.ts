@@ -24,7 +24,7 @@ import {
   SimulationConfig,
   InteractionConfig,
   TwoDInteractionConfig,
-  TwoDLargeGraphConfig,
+  LargeGraphConfig,
   ThreeDLargeGraphConfig,
 } from "./canvas-types.js";
 import {
@@ -38,7 +38,9 @@ import {
   LINK_DISTANCE,
   LINK_FONT_SIZE,
   LINK_WIDTH,
+  SELECTED_GLOW_OPACITY_SCALE,
   normalizeCaptionsKeys,
+  getSelectedNodeOutlineRadius,
   wrapTextForCircularNode,
   wrapVisibleLinks,
 } from "./canvas-utils.js";
@@ -59,7 +61,6 @@ function cloneCameraState(state: CameraState): CameraState {
 
 function rejectFlatTwoDConfig(config: Partial<CanvasConfig>) {
   const movedOptions = [
-    ["largeGraph", "twoD.largeGraph"],
     ["linkLineDash", "twoD.linkLineDash"],
     ["node", "twoD.node"],
     ["link", "twoD.link"],
@@ -67,6 +68,23 @@ function rejectFlatTwoDConfig(config: Partial<CanvasConfig>) {
   for (const [option, destination] of movedOptions) {
     if (Object.prototype.hasOwnProperty.call(config, option)) {
       throw new TypeError(`Configuration option "${option}" has moved to "${destination}".`);
+    }
+  }
+
+  if (config.twoD && Object.prototype.hasOwnProperty.call(config.twoD, "largeGraph")) {
+    throw new TypeError('Configuration option "twoD.largeGraph" has moved to "largeGraph".');
+  }
+  const sharedLargeGraphOptions = [
+    "enabled",
+    "viewportPadding",
+    "lowZoomThreshold",
+    "skipLabelsAtLowZoom",
+    "skipArrowsAtLowZoom",
+    "skipLinkLabelsAtLowZoom",
+  ];
+  for (const option of sharedLargeGraphOptions) {
+    if (config.threeD?.largeGraph && Object.prototype.hasOwnProperty.call(config.threeD.largeGraph, option)) {
+      throw new TypeError(`Configuration option "threeD.largeGraph.${option}" has moved to "largeGraph.${option}".`);
     }
   }
 
@@ -168,7 +186,7 @@ const DEFAULT_INTERACTION: Required<InteractionConfig & TwoDInteractionConfig> =
   contrastThreshold: 0.5,
 };
 
-const DEFAULT_LARGE_GRAPH: Required<TwoDLargeGraphConfig> = {
+const DEFAULT_LARGE_GRAPH: Required<LargeGraphConfig> = {
   enabled: true,
   viewportPadding: 0,
   lowZoomThreshold: 1,
@@ -178,14 +196,8 @@ const DEFAULT_LARGE_GRAPH: Required<TwoDLargeGraphConfig> = {
 };
 
 const DEFAULT_THREE_D_LARGE_GRAPH: Required<ThreeDLargeGraphConfig> = {
-  enabled: true,
   maxLabeledElements: 1000,
   nodeInstancing: true,
-  viewportPadding: 0,
-  lowZoomThreshold: 1,
-  skipLabelsAtLowZoom: true,
-  skipArrowsAtLowZoom: true,
-  skipLinkLabelsAtLowZoom: true,
 };
 
 /** A node as the 3D renderer leaves it: positioned, moving and pinned in depth too. */
@@ -332,7 +344,6 @@ class FalkorDBCanvas extends HTMLElement {
           zoomToFitDelay: DEFAULT_INTERACTION.zoomToFitDelay,
           linkHitWidth: DEFAULT_INTERACTION.linkHitWidth,
         },
-        largeGraph: { ...DEFAULT_LARGE_GRAPH },
       },
       threeD: {
         largeGraph: { ...DEFAULT_THREE_D_LARGE_GRAPH },
@@ -526,7 +537,7 @@ class FalkorDBCanvas extends HTMLElement {
     const captionsKeys = config.captionsKeys
       ? normalizeCaptionsKeys(config.captionsKeys)
       : undefined;
-    const { twoD, threeD, nodeStyle, linkStyle, interaction, simulation, eventHandlers, layoutOptions, captionsKeys: _captionsKeys, dimension, ...scalarConfig } = config;
+    const { twoD, threeD, nodeStyle, linkStyle, interaction, largeGraph, simulation, eventHandlers, layoutOptions, captionsKeys: _captionsKeys, dimension, ...scalarConfig } = config;
 
     const merge = <T extends object>(target: T, value: Partial<T> | undefined): boolean => {
       if (!value) return false;
@@ -546,12 +557,9 @@ class FalkorDBCanvas extends HTMLElement {
     merge(this.config.modeConfig.twoD.interaction, twoD?.interaction);
     if (twoD?.interaction) Object.assign(this.config.interaction, twoD.interaction);
 
+    const largeGraphChanged = merge(this.config.largeGraph, largeGraph);
     const simulationChanged = merge(this.config.simulation, simulation);
     const eventHandlersChanged = merge(this.config.eventHandlers ??= {}, eventHandlers);
-    if (twoD?.largeGraph) {
-      merge(this.config.modeConfig.twoD.largeGraph, twoD.largeGraph);
-      merge(this.config.largeGraph, twoD.largeGraph);
-    }
     const threeDLargeGraphChanged = threeD?.largeGraph
       ? merge(this.config.modeConfig.threeD.largeGraph, threeD.largeGraph)
       : false;
@@ -638,7 +646,7 @@ class FalkorDBCanvas extends HTMLElement {
     }
 
     // Recompute or clear culling bounds when largeGraph config changes.
-    if (twoD?.largeGraph) {
+    if (largeGraphChanged) {
       if (this.config.largeGraph?.enabled) {
         this.recomputeCullingBoundsIfNeeded();
       } else {
@@ -664,6 +672,7 @@ class FalkorDBCanvas extends HTMLElement {
         sharedNodeStyleChanged
         || sharedLinkStyleChanged
         || sharedInteractionChanged
+        || largeGraphChanged
         || threeDLargeGraphChanged
         || threeDVisualConfigChanged
       )
@@ -2089,25 +2098,32 @@ class FalkorDBCanvas extends HTMLElement {
     ctx.fillStyle = node.color;
 
     const radius = node.size + ctx.lineWidth / 2;
-    const glowRadius = this.config.nodeStyle.glowSpread;
+    const glowSpread = this.config.nodeStyle.glowSpread;
+    const glowMaxOpacity = this.config.nodeStyle.glowMaxOpacity;
     const glowSteps = this.config.nodeStyle.glowSteps;
-    const drawGlow = (color: [number, number, number], maxOpacity: number) => {
+    const drawGlow = (color: [number, number, number], maxOpacity: number, spread: number) => {
+      if (spread <= 0 || maxOpacity <= 0) return;
       ctx.save();
       const [gr, gg, gb] = color;
       for (let i = glowSteps; i >= 1; i--) {
         const t = i / glowSteps;
-        const spread = t * glowRadius;
+        const layerSpread = t * spread;
         const alpha = maxOpacity * (1 - t) * (1 - t);
         ctx.strokeStyle = `rgba(${gr}, ${gg}, ${gb}, ${alpha})`;
-        ctx.lineWidth = glowRadius / glowSteps;
-        this.traceNodeShape(node, ctx, radius + spread);
+        ctx.lineWidth = spread / glowSteps;
+        this.traceNodeShape(node, ctx, radius + layerSpread);
         ctx.stroke();
       }
       ctx.restore();
     };
 
-    if (isSelected) {
-      drawGlow(this.config.nodeStyle.selectedGlowColor, this.config.nodeStyle.glowMaxOpacity / 2);
+    if (isSelected && glowSpread > 0 && glowMaxOpacity > 0) {
+      const selectedRadius = getSelectedNodeOutlineRadius(node.size, glowSpread, glowMaxOpacity);
+      drawGlow(
+        this.config.nodeStyle.selectedGlowColor,
+        glowMaxOpacity * SELECTED_GLOW_OPACITY_SCALE,
+        selectedRadius - radius,
+      );
     }
 
     // Draw glow after expand/collapse state change
@@ -2116,7 +2132,7 @@ class FalkorDBCanvas extends HTMLElement {
     const glowDuration = this.config.nodeStyle.glowDuration;
     if (glowDuration > 0 && expandAge < glowDuration) {
       const progress = Math.max(0, expandAge) / glowDuration;
-      drawGlow(this.config.nodeStyle.glowColor, this.config.nodeStyle.glowMaxOpacity * (1 - progress));
+      drawGlow(this.config.nodeStyle.glowColor, glowMaxOpacity * (1 - progress), glowSpread);
       this.scheduleGlowRender(node.id, glowDuration - expandAge);
     }
 
