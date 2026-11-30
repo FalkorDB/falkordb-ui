@@ -504,12 +504,24 @@
               <input type="text" id="ns-fontFamily" value="SofiaSans" style="width: 90px;">
             </div>
             <div class="field">
+              <label for="ns-captionFontSize">Outside Caption Size</label>
+              <input type="number" id="ns-captionFontSize" value="6" min="0.5" step="0.5" required>
+            </div>
+            <div class="field">
               <label for="ns-fontWeightUnselected">Weight (normal)</label>
               <input type="number" id="ns-fontWeightUnselected" value="400" min="100" max="900" step="100">
             </div>
             <div class="field">
               <label for="ns-fontWeightSelected">Weight (selected)</label>
               <input type="number" id="ns-fontWeightSelected" value="700" min="100" max="900" step="100">
+            </div>
+            <div class="field">
+              <label for="ns-strokeWidthUnselected">Node Stroke</label>
+              <input type="number" id="ns-strokeWidthUnselected" value="0.5" min="0" max="5" step="0.25">
+            </div>
+            <div class="field">
+              <label for="ns-strokeWidthSelected">Selected Stroke</label>
+              <input type="number" id="ns-strokeWidthSelected" value="1" min="0" max="5" step="0.5">
             </div>
           </div>
           <div class="field-row">
@@ -528,8 +540,8 @@
               <input type="number" id="ns-glowSpread" value="12" min="0" max="40" step="2">
             </div>
             <div class="field">
-              <label for="ns-glowSteps">Glow Steps</label>
-              <input type="number" id="ns-glowSteps" value="16" min="1" max="32" step="1">
+              <label for="ns-expansionGlowSpreadScale">Expansion Spread (%)</label>
+              <input type="number" id="ns-expansionGlowSpreadScale" value="90" min="0" max="100" step="5">
             </div>
             <div class="field">
               <label for="ns-glowDuration">Glow Duration</label>
@@ -537,7 +549,7 @@
             </div>
             <div class="field">
               <label for="ns-glowMaxOpacity">Glow Opacity</label>
-              <input type="number" id="ns-glowMaxOpacity" value="0.6" min="0" max="1" step="0.1">
+              <input type="number" id="ns-glowMaxOpacity" value="0.8" min="0" max="1" step="0.1">
             </div>
           </div>
           <button class="btn-primary btn-sm" onclick="applyNodeStyle()">Apply Shared Node Style</button>
@@ -565,6 +577,24 @@
             <div class="field">
               <label for="ls-fontWeightSelected">Weight (selected)</label>
               <input type="number" id="ls-fontWeightSelected" value="700" min="100" max="900" step="100">
+            </div>
+            <div class="field">
+              <label for="edge-gap">Shared Link Gap</label>
+              <input id="edge-gap" type="number" value="2" min="0" max="15" step="1" oninput="changeEdgeGap()">
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="ls-selectedGlowColor">Selected/Hover Halo</label>
+              <input type="color" id="ls-selectedGlowColor" value="#3b82f6">
+            </div>
+            <div class="field">
+              <label for="ls-selectedGlowOpacity">Halo Opacity</label>
+              <input type="number" id="ls-selectedGlowOpacity" value="0.72" min="0" max="1" step="0.01" required>
+            </div>
+            <div class="field">
+              <label for="ls-selectedGlowSpread">Halo Spread</label>
+              <input type="number" id="ls-selectedGlowSpread" value="6" min="0" max="20" step="1" required>
             </div>
           </div>
           <button class="btn-primary btn-sm" onclick="applyLinkStyle()">Apply Shared Link Style</button>
@@ -707,7 +737,7 @@
         <div class="section-body">
           <div class="field-row">
             <div class="field">
-              <label for="ns-fontSize">Text Size</label>
+              <label for="ns-fontSize">Inside Text Size</label>
               <input type="number" id="ns-fontSize" value="6" min="0.5" step="0.5" required>
             </div>
             <div class="field">
@@ -715,12 +745,8 @@
               <input type="number" id="ns-textFillRatio" value="0.85" min="0.1" max="1" step="0.05">
             </div>
             <div class="field">
-              <label for="ns-strokeWidthUnselected">Stroke (normal)</label>
-              <input type="number" id="ns-strokeWidthUnselected" value="0.5" min="0" max="5" step="0.25">
-            </div>
-            <div class="field">
-              <label for="ns-strokeWidthSelected">Stroke (selected)</label>
-              <input type="number" id="ns-strokeWidthSelected" value="1" min="0" max="5" step="0.5">
+              <label for="ns-glowSteps">2D Glow Steps</label>
+              <input type="number" id="ns-glowSteps" value="16" min="1" max="32" step="1">
             </div>
           </div>
           <button class="btn-primary btn-sm" onclick="applyTwoDNodeStyle()">Apply 2D Node Style</button>
@@ -754,10 +780,6 @@
             <div class="field">
               <label for="ls-labelBackgroundPadding">Label BG Padding</label>
               <input type="number" id="ls-labelBackgroundPadding" value="0.3" min="0" max="2" step="0.1">
-            </div>
-            <div class="field">
-              <label for="edge-gap">Edge Gap</label>
-              <input id="edge-gap" type="number" value="2" min="0" max="15" step="1" oninput="changeEdgeGap()">
             </div>
           </div>
           <button class="btn-primary btn-sm" onclick="applyTwoDLinkStyle()">Apply 2D Link Style</button>
@@ -946,39 +968,46 @@
         <tr><td><code>setDebug(enabled)</code></td><td>Enable/disable console debug logging</td></tr>
       </table>
 
-      <h4>Shared <code>nodeStyle</code> and <code>twoD.nodeStyle</code></h4>
+      <h4>Shared <code>nodeStyle</code> and 2D <code>twoD.nodeStyle</code></h4>
       <table>
         <tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr>
         <tr><td><code>fontFamily</code></td><td>string</td><td>'SofiaSans'</td><td>Shared node-label font</td></tr>
+        <tr><td><code>nodeStyle.captionFontSize</code></td><td>number</td><td>6</td><td>Shared outside-caption size in world units for 2D and 3D; 2D inside captions keep their own fit controls</td></tr>
         <tr><td><code>fontWeightUnselected</code></td><td>number</td><td>400</td><td>Shared unselected font weight</td></tr>
         <tr><td><code>fontWeightSelected</code></td><td>number</td><td>700</td><td>Shared selected font weight</td></tr>
-        <tr><td><code>nodeStyle.glowDuration</code></td><td>number</td><td>10000</td><td>Expansion pulse duration (ms), shared across renderers</td></tr>
+        <tr><td><code>nodeStyle.strokeWidthUnselected</code></td><td>number</td><td>0.5</td><td>Shared node border width (2D screen pixels; 3D world units)</td></tr>
+        <tr><td><code>nodeStyle.strokeWidthSelected</code></td><td>number</td><td>1</td><td>Shared selected-node border width (2D screen pixels; 3D world units)</td></tr>
+        <tr><td><code>nodeStyle.glowDuration</code></td><td>number</td><td>10000</td><td>Shared fixed-spread expansion pulse fades over this duration (ms)</td></tr>
         <tr><td><code>nodeStyle.glowSpread</code></td><td>number</td><td>12</td><td>Glow radius, shared across renderers</td></tr>
-        <tr><td><code>nodeStyle.glowSteps</code></td><td>number</td><td>16</td><td>Number of gradient rings in the 2D glow</td></tr>
+        <tr><td><code>nodeStyle.expansionGlowSpreadScale</code></td><td>number</td><td>0.9</td><td>Fraction (0–1) of the selected halo's radial spread used by expansion pulses</td></tr>
+        <tr><td><code>twoD.nodeStyle.glowSteps</code></td><td>number</td><td>16</td><td>Base number of 2D gradient rings at the default <code>glowSpread</code>; ring count scales with actual width to keep fade density consistent</td></tr>
         <tr><td><code>nodeStyle.glowColor</code></td><td>[r,g,b]</td><td>[255,234,167]</td><td>Expansion pulse RGB color</td></tr>
         <tr><td><code>nodeStyle.selectedGlowColor</code></td><td>[r,g,b]</td><td>[59,130,246]</td><td>Persistent selected-node halo RGB color</td></tr>
-        <tr><td><code>nodeStyle.glowMaxOpacity</code></td><td>number</td><td>0.6</td><td>Maximum glow opacity (0-1)</td></tr>
-        <tr><td><code>twoD.nodeStyle.fontSize</code></td><td>number</td><td>6</td><td>2D base font size (world units)</td></tr>
+        <tr><td><code>nodeStyle.glowMaxOpacity</code></td><td>number</td><td>0.8</td><td>Peak opacity for expansion pulses and selected halos (0-1)</td></tr>
+        <tr><td><code>twoD.nodeStyle.fontSize</code></td><td>number</td><td>6</td><td>Inside 2D caption size (world units); outside captions use shared nodeStyle.captionFontSize</td></tr>
         <tr><td><code>twoD.nodeStyle.textFillRatio</code></td><td>number</td><td>0.85</td><td>Fit inside captions on one line within this fraction of the node radius; set to 0 for fixed-size wrapping.</td></tr>
-        <tr><td><code>twoD.nodeStyle.captionPosition</code></td><td>'inside' | 'above' | 'below' | 'left' | 'right'</td><td>'above'</td><td>2D caption placement. Outside captions use <code>fontSize</code> and the canvas foreground color.</td></tr>
+        <tr><td><code>twoD.nodeStyle.captionPosition</code></td><td>'inside' | 'above' | 'below' | 'left' | 'right'</td><td>'above'</td><td>2D caption placement. Outside captions use the canvas foreground color.</td></tr>
         <tr><td><code>twoD.nodeStyle.captionGap</code></td><td>number</td><td>1</td><td>Non-negative gap between the node border and outside caption, in world units.</td></tr>
-        <tr><td><code>twoD.nodeStyle.strokeWidthSelected</code></td><td>number</td><td>1</td><td>2D selected border width</td></tr>
-        <tr><td><code>twoD.nodeStyle.strokeWidthUnselected</code></td><td>number</td><td>0.5</td><td>2D normal border width</td></tr>
       </table>
 
-      <h4>Shared <code>linkStyle</code> and <code>twoD.linkStyle</code></h4>
+      <h4>Shared <code>linkStyle</code> and 2D <code>twoD.linkStyle</code></h4>
       <table>
         <tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr>
         <tr><td><code>fontFamily</code></td><td>string</td><td>'SofiaSans'</td><td>Shared link-label font</td></tr>
         <tr><td><code>fontSize</code></td><td>number</td><td>6</td><td>Default link label size in world units; a link's own fontSize overrides it</td></tr>
         <tr><td><code>fontWeightUnselected</code></td><td>number</td><td>400</td><td>Shared unselected font weight</td></tr>
         <tr><td><code>fontWeightSelected</code></td><td>number</td><td>700</td><td>Shared selected font weight</td></tr>
+        <tr><td><code>linkStyle.edgeGap</code></td><td>number</td><td>2</td><td>Shared gap between link endpoints and node borders, in graph/world units</td></tr>
+        <tr><td><code>linkStyle.selectedGlowColor</code></td><td>[r,g,b]</td><td>[59,130,246]</td><td>Persistent selected/hovered link halo color</td></tr>
+        <tr><td><code>linkStyle.selectedGlowOpacity</code></td><td>number</td><td>0.72</td><td>Persistent selected/hovered link halo opacity (0-1)</td></tr>
+        <tr><td><code>linkStyle.selectedGlowSpread</code></td><td>number</td><td>6</td><td>Selected/hovered link halo spread (2D pixels / 3D world units)</td></tr>
         <tr><td><code>twoD.linkStyle.arrowWidthRatio</code></td><td>number</td><td>1.6</td><td>2D arrow width/height ratio</td></tr>
         <tr><td><code>twoD.linkStyle.arrowNotchRatio</code></td><td>number</td><td>0.2</td><td>2D arrow notch depth</td></tr>
         <tr><td><code>twoD.linkStyle.selfLoopCurveFactor</code></td><td>number</td><td>11.67</td><td>2D self-loop curvature</td></tr>
         <tr><td><code>twoD.linkStyle.parallelEdgeCurveMultiplier</code></td><td>number</td><td>0.4</td><td>2D parallel edge spread</td></tr>
         <tr><td><code>twoD.linkStyle.labelBackgroundPadding</code></td><td>number</td><td>0.3</td><td>2D label background padding</td></tr>
-        <tr><td><code>twoD.linkStyle.edgeGap</code></td><td>number</td><td>2</td><td>2D gap between edge and node</td></tr>
+        <tr><td><code>twoD.linkStyle.widthUnselected</code></td><td>number</td><td>1</td><td>Fallback 2D width in screen pixels when a link has no own width</td></tr>
+        <tr><td><code>twoD.linkStyle.widthSelected</code></td><td>number</td><td>unset</td><td>Optional selected 2D width in screen pixels; otherwise selection scaling is used</td></tr>
       </table>
 
       <h4>Simulation (<code>simulation</code>)</h4>
@@ -1019,6 +1048,7 @@
       <table>
         <tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr>
         <tr><td><code>linkWidth</code></td><td>number</td><td>0</td><td>Unselected tube width in world units; zero uses the hairline default.</td></tr>
+        <tr><td><code>linkWidthSelected</code></td><td>number</td><td>unset</td><td>Optional selected tube width in world units; otherwise existing selection scaling is used.</td></tr>
         <tr><td><code>threeD.largeGraph.maxLabeledElements</code></td><td>number</td><td>1000</td><td>Maximum number of node/link elements with individual captions.</td></tr>
         <tr><td><code>threeD.largeGraph.nodeInstancing</code></td><td>boolean</td><td>true</td><td>Batch eligible opaque node bodies at 1,000+ nodes.</td></tr>
       </table>
@@ -1266,7 +1296,7 @@
       if (isNaN(edgeGap)) edgeGap = 2;
       edgeGap = Math.max(+input.min, Math.min(+input.max, edgeGap));
       input.value = edgeGap;
-      canvas.setConfig({ twoD: { linkStyle: { edgeGap } } });
+      canvas.setConfig({ linkStyle: { edgeGap } });
     };
 
     window.toggleAnimation = () => {
@@ -1279,14 +1309,20 @@
 
     // ===== Config Apply Handlers =====
     window.applyNodeStyle = () => {
+      const captionFontSize = document.getElementById('ns-captionFontSize');
+      const expansionGlowSpreadScale = document.getElementById('ns-expansionGlowSpreadScale');
+      if (!captionFontSize.reportValidity() || !expansionGlowSpreadScale.reportValidity()) return;
       canvas.setConfig({
         nodeStyle: {
           fontFamily: document.getElementById('ns-fontFamily').value,
+          captionFontSize: captionFontSize.valueAsNumber,
           fontWeightUnselected: parseInt(document.getElementById('ns-fontWeightUnselected').value),
           fontWeightSelected: parseInt(document.getElementById('ns-fontWeightSelected').value),
+          strokeWidthUnselected: parseFloat(document.getElementById('ns-strokeWidthUnselected').value),
+          strokeWidthSelected: parseFloat(document.getElementById('ns-strokeWidthSelected').value),
           glowDuration: parseInt(document.getElementById('ns-glowDuration').value),
           glowSpread: parseInt(document.getElementById('ns-glowSpread').value),
-          glowSteps: parseInt(document.getElementById('ns-glowSteps').value),
+          expansionGlowSpreadScale: expansionGlowSpreadScale.valueAsNumber / 100,
           glowColor: hexToRgb(document.getElementById('ns-glowColor').value),
           selectedGlowColor: hexToRgb(document.getElementById('ns-selectedGlowColor').value),
           glowMaxOpacity: parseFloat(document.getElementById('ns-glowMaxOpacity').value),
@@ -1302,8 +1338,7 @@
           nodeStyle: {
             fontSize: fontSize.valueAsNumber,
             textFillRatio: parseFloat(document.getElementById('ns-textFillRatio').value),
-            strokeWidthSelected: parseFloat(document.getElementById('ns-strokeWidthSelected').value),
-            strokeWidthUnselected: parseFloat(document.getElementById('ns-strokeWidthUnselected').value),
+            glowSteps: parseInt(document.getElementById('ns-glowSteps').value),
           },
         },
       });
@@ -1311,13 +1346,19 @@
 
     window.applyLinkStyle = () => {
       const fontSize = document.getElementById('ls-fontSize');
-      if (!fontSize.reportValidity()) return;
+      const selectedGlowOpacity = document.getElementById('ls-selectedGlowOpacity');
+      const selectedGlowSpread = document.getElementById('ls-selectedGlowSpread');
+      if (![fontSize, selectedGlowOpacity, selectedGlowSpread].every(input => input.reportValidity())) return;
       canvas.setConfig({
         linkStyle: {
           fontFamily: document.getElementById('ls-fontFamily').value,
           fontSize: fontSize.valueAsNumber,
           fontWeightUnselected: parseInt(document.getElementById('ls-fontWeightUnselected').value),
           fontWeightSelected: parseInt(document.getElementById('ls-fontWeightSelected').value),
+          edgeGap: parseFloat(document.getElementById('edge-gap').value),
+          selectedGlowColor: hexToRgb(document.getElementById('ls-selectedGlowColor').value),
+          selectedGlowOpacity: selectedGlowOpacity.valueAsNumber,
+          selectedGlowSpread: selectedGlowSpread.valueAsNumber,
         },
       });
     };
@@ -1331,7 +1372,6 @@
             selfLoopCurveFactor: parseFloat(document.getElementById('ls-selfLoopCurveFactor').value),
             parallelEdgeCurveMultiplier: parseFloat(document.getElementById('ls-parallelEdgeCurveMultiplier').value),
             labelBackgroundPadding: parseFloat(document.getElementById('ls-labelBackgroundPadding').value),
-            edgeGap: parseFloat(document.getElementById('edge-gap').value),
           },
         },
       });
@@ -1493,6 +1533,10 @@
       return 'source' in element;
     }
 
+    function getEndpointId(endpoint) {
+      return typeof endpoint === 'object' && endpoint !== null ? endpoint.id : endpoint;
+    }
+
     function getSelectedNodes() {
       return selectedElements.filter((element) => !isLink(element));
     }
@@ -1642,10 +1686,12 @@
       const data = canvas.getData();
       const ids = new Set(selectedNodes.map((node) => node.id));
       data.nodes = data.nodes.filter((node) => !ids.has(node.id));
-      data.links = data.links.filter((link) => !ids.has(link.source) && !ids.has(link.target));
+      data.links = data.links.filter((link) => (
+        !ids.has(getEndpointId(link.source)) && !ids.has(getEndpointId(link.target))
+      ));
       selectedElements = selectedElements.filter((element) => (
         isLink(element)
-          ? !ids.has(element.source) && !ids.has(element.target)
+          ? !ids.has(getEndpointId(element.source)) && !ids.has(getEndpointId(element.target))
           : !ids.has(element.id)
       ));
       updateDeleteButtons();
@@ -1678,7 +1724,9 @@
       const data = canvas.getData();
       data.nodes = data.nodes.filter((node) => !nodeIds.has(node.id));
       data.links = data.links.filter((link) => (
-        !linkIds.has(link.id) && !nodeIds.has(link.source) && !nodeIds.has(link.target)
+        !linkIds.has(link.id)
+        && !nodeIds.has(getEndpointId(link.source))
+        && !nodeIds.has(getEndpointId(link.target))
       ));
       selectedElements = [];
       updateDeleteButtons();

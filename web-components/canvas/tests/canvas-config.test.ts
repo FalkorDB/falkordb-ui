@@ -4,7 +4,6 @@ import {
   resetForceGraphMockState,
 } from "./mocks/force-graph";
 import { resetForceGraph3DMockState } from "./mocks/3d-force-graph";
-import type { CanvasConfig } from "../src/canvas-types";
 
 vi.mock("force-graph", async () => import("./mocks/force-graph"));
 vi.mock("3d-force-graph", async () => import("./mocks/3d-force-graph"));
@@ -104,34 +103,69 @@ describe("setConfig deep merge", () => {
     expect(internalConfig.nodeStyle.textFillRatio).toBe(0.7);
   });
 
-  it("accepts shared glow settings at the top level and uses the new color defaults", () => {
+  it("keeps shared node styles at the root and 2D pulse steps under twoD", () => {
     const canvas = createCanvas();
     const internalConfig = (canvas as any).config;
     expect(internalConfig.nodeStyle).toMatchObject({
+      captionFontSize: 6,
       glowDuration: 10000,
       glowSpread: 12,
-      glowSteps: 16,
+      expansionGlowSpreadScale: 0.9,
       glowColor: [255, 234, 167],
-      glowMaxOpacity: 0.6,
+      glowMaxOpacity: 0.8,
       selectedGlowColor: [59, 130, 246],
+      strokeWidthSelected: 1,
+      strokeWidthUnselected: 0.5,
     });
+    expect(internalConfig.modeConfig.twoD.nodeStyle.glowSteps).toBe(16);
 
-    const sharedConfig: Partial<CanvasConfig> = {
+    const sharedConfig = {
       nodeStyle: {
+        captionFontSize: 9,
         glowDuration: 7000,
         glowColor: [1, 2, 3],
         selectedGlowColor: [4, 5, 6],
+        strokeWidthSelected: 2,
+      },
+      twoD: {
+        nodeStyle: { glowSteps: 8 },
       },
     };
     Reflect.apply(canvas.setConfig, canvas, [sharedConfig]);
     expect(internalConfig.nodeStyle).toMatchObject({
+      captionFontSize: 9,
       glowDuration: 7000,
       glowColor: [1, 2, 3],
       selectedGlowColor: [4, 5, 6],
+      strokeWidthSelected: 2,
     });
+    expect(internalConfig.modeConfig.twoD.nodeStyle.glowSteps).toBe(8);
   });
 
-  it.each(["glowDuration", "glowSpread", "glowSteps", "glowColor", "glowMaxOpacity"])(
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+    "rejects invalid shared caption font size %s",
+    (captionFontSize) => {
+      const canvas = createCanvas();
+      expect(() => canvas.setConfig({ nodeStyle: { captionFontSize } })).toThrow(RangeError);
+    },
+  );
+
+  it.each([-0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY])(
+    "rejects invalid expansion glow spread scale %s",
+    (expansionGlowSpreadScale) => {
+      const canvas = createCanvas();
+      expect(() => canvas.setConfig({ nodeStyle: { expansionGlowSpreadScale } })).toThrow(RangeError);
+    },
+  );
+
+  it.each([
+    "glowDuration",
+    "glowSpread",
+    "expansionGlowSpreadScale",
+    "glowColor",
+    "glowMaxOpacity",
+    "captionFontSize",
+  ])(
     "rejects the moved twoD.nodeStyle.%s option with its shared destination",
     (option) => {
       const canvas = createCanvas();
@@ -143,13 +177,38 @@ describe("setConfig deep merge", () => {
   it("merges linkStyle partially — unset fields preserved", () => {
     const canvas = createCanvas();
     canvas.setConfig({ width: 800, height: 600 });
-    canvas.setConfig({ twoD: { linkStyle: { arrowWidthRatio: 5 } } });
-    canvas.setConfig({ twoD: { linkStyle: { edgeGap: 0.5 } } });
+    canvas.setConfig({ linkStyle: { fontSize: 8, edgeGap: 2 } });
+    canvas.setConfig({ linkStyle: { edgeGap: 0.5 } });
 
     const internalConfig = (canvas as any).config;
-    expect(internalConfig.linkStyle.arrowWidthRatio).toBe(5);
+    expect(internalConfig.linkStyle.fontSize).toBe(8);
     expect(internalConfig.linkStyle.edgeGap).toBe(0.5);
   });
+
+  it("selected link glow defaults to blue, 0.72 opacity, and a spread of 6", () => {
+    const canvas = createCanvas();
+    const internalConfig = (canvas as any).config;
+
+    expect(internalConfig.linkStyle.selectedGlowColor).toEqual([59, 130, 246]);
+    expect(internalConfig.linkStyle.selectedGlowOpacity).toBe(0.72);
+    expect(internalConfig.linkStyle.selectedGlowSpread).toBe(6);
+  });
+
+  it.each([-0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY])(
+    "rejects invalid selected link glow opacity %s",
+    (selectedGlowOpacity) => {
+      const canvas = createCanvas();
+      expect(() => canvas.setConfig({ linkStyle: { selectedGlowOpacity } })).toThrow(RangeError);
+    },
+  );
+
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])(
+    "rejects invalid selected link glow spread %s",
+    (selectedGlowSpread) => {
+      const canvas = createCanvas();
+      expect(() => canvas.setConfig({ linkStyle: { selectedGlowSpread } })).toThrow(RangeError);
+    },
+  );
 
   it("merges simulation config partially", () => {
     const canvas = createCanvas();
@@ -188,7 +247,7 @@ describe("setConfig deep merge", () => {
 
   it("top-level scalars are applied correctly", () => {
     const canvas = createCanvas();
-    canvas.setConfig({ width: 800, height: 600, twoD: { linkStyle: { edgeGap: 5 } } });
+    canvas.setConfig({ width: 800, height: 600, linkStyle: { edgeGap: 5 } });
     canvas.setData(SIMPLE_DATA);
     const instance = getLastInstance();
     expect(instance.widthValue).toBe(800);
@@ -206,7 +265,9 @@ describe("setConfig deep merge", () => {
       [{ node: {} }, "twoD.node"],
       [{ link: {} }, "twoD.link"],
       [{ nodeStyle: { fontSize: 3 } }, "twoD.nodeStyle.fontSize"],
-      [{ linkStyle: { edgeGap: 3 } }, "twoD.linkStyle.edgeGap"],
+      [{ nodeStyle: { glowSteps: 3 } }, "twoD.nodeStyle.glowSteps"],
+      [{ twoD: { nodeStyle: { strokeWidthSelected: 3 } } }, "nodeStyle.strokeWidthSelected"],
+      [{ twoD: { linkStyle: { edgeGap: 3 } } }, "linkStyle.edgeGap"],
       [{ interaction: { linkHitWidth: 3 } }, "twoD.interaction.linkHitWidth"],
     ];
 
@@ -219,10 +280,11 @@ describe("setConfig deep merge", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       twoD: {
-        nodeStyle: { fontSize: 5, textFillRatio: 0.7 },
+        nodeStyle: { fontSize: 5, textFillRatio: 0.7, glowSteps: 12 },
+        linkStyle: { widthUnselected: 1.5, widthSelected: 3 },
       },
       largeGraph: { viewportPadding: 80 },
-      threeD: { linkWidth: 3 },
+      threeD: { linkWidth: 3, linkWidthSelected: 5 },
     });
     canvas.setConfig({
       twoD: { nodeStyle: { fontSize: 4 } },
@@ -233,18 +295,26 @@ describe("setConfig deep merge", () => {
     expect(internalConfig.modeConfig.twoD.nodeStyle).toMatchObject({
       fontSize: 4,
       textFillRatio: 0.7,
+      glowSteps: 12,
+    });
+    expect(internalConfig.modeConfig.twoD.linkStyle).toMatchObject({
+      widthUnselected: 1.5,
+      widthSelected: 3,
     });
     expect(internalConfig.largeGraph.viewportPadding).toBe(80);
     expect(internalConfig.modeConfig.threeD).toMatchObject({
       linkWidth: 3,
+      linkWidthSelected: 5,
       largeGraph: { maxLabeledElements: 500 },
     });
 
     await canvas.setDimension("3d");
     await canvas.setDimension("2d");
     expect(internalConfig.modeConfig.twoD.nodeStyle.fontSize).toBe(4);
+    expect(internalConfig.modeConfig.twoD.nodeStyle.glowSteps).toBe(12);
     expect(internalConfig.largeGraph.viewportPadding).toBe(80);
     expect(internalConfig.modeConfig.threeD.linkWidth).toBe(3);
+    expect(internalConfig.modeConfig.threeD.linkWidthSelected).toBe(5);
   });
 });
 

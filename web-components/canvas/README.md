@@ -4,9 +4,9 @@
 
 A standalone web component for visualizing FalkorDB graphs using force-directed layouts.
 
-> **Canvas 1.0.0 includes breaking API changes.** Renderer-specific settings and
+> **Canvas 0.5.0 includes breaking API changes.** Renderer-specific settings and
 > operations are now grouped under `twoD` and `threeD`; legacy flat names are
-> removed. Follow the [1.0.0 migration guide](./MIGRATION-v1.0.0.md) before
+> removed. Follow the [0.5.0 migration guide](./MIGRATION-v0.5.0.md) before
 > upgrading.
 
 ## Features
@@ -205,29 +205,35 @@ stay at the top level; renderer-specific settings are nested under `twoD` and
 | `threeD` | | 3D-only custom Three.js renderers, link styling, and caption limits |
 
 `nodeStyle`, `linkStyle`, and `interaction` at the top level contain fields
-shared by both renderers. Their renderer-specific fields live under the
-corresponding `twoD` group. `simulation`, selection and dimming predicates,
-layout settings, captions, and event handlers remain shared.
+shared by both renderers, including node stroke widths and link endpoint gap.
+Renderer-specific settings live under `twoD` and `threeD`. `simulation`,
+selection and dimming predicates, layout settings, captions, and event handlers
+remain shared.
 
 #### Shared `nodeStyle` and `twoD.nodeStyle`
 
 | Option | Default | Description |
 |--------|---------|-------------|
 | `fontFamily` | `'SofiaSans'` | Font family for node labels |
+| `nodeStyle.captionFontSize` | `6` | Shared outside-caption size in world units for 2D and 3D; does not affect 2D inside-caption fitting |
 | `fontWeightUnselected` | `400` | Font weight when not selected |
 | `fontWeightSelected` | `700` | Font weight when selected |
-| `twoD.nodeStyle.fontSize` | `6` | 2D fixed font size (world units). Always used for outside-node captions |
+| `strokeWidthSelected` | `1` | Shared selected node border width (2D screen pixels; 3D world units) |
+| `strokeWidthUnselected` | `0.5` | Shared unselected node border width (2D screen pixels; 3D world units) |
+| `twoD.nodeStyle.fontSize` | `6` | Fixed font size for inside 2D captions (world units) when `textFillRatio` is 0; outside captions use shared `nodeStyle.captionFontSize` |
 | `twoD.nodeStyle.textFillRatio` | `0.85` | 2D auto-size: fit the full inside caption on one line within this fraction of the node radius (0–1). Set to `0` to use `fontSize` and wrap or truncate as needed. Inside captions are omitted when there is insufficient room |
 | `twoD.nodeStyle.captionPosition` | `'above'` | 2D captions can be `'inside'`, `'above'`, `'below'`, `'left'`, or `'right'`. Outside captions use the canvas foreground color |
 | `twoD.nodeStyle.captionGap` | `1` | Non-negative, finite gap in world units from the node border to an outside caption in 2D. Invalid values throw `RangeError` |
-| `twoD.nodeStyle.strokeWidthSelected` | `1` | 2D border width when selected |
-| `twoD.nodeStyle.strokeWidthUnselected` | `0.5` | 2D border width when not selected |
-| `nodeStyle.glowDuration` | `10000` | Shared expansion/collapse pulse duration (ms) |
-| `nodeStyle.glowSpread` | `12` | Shared expansion/collapse pulse spread (2D px / 3D world units) |
-| `nodeStyle.glowSteps` | `16` | Gradient rings in the 2D pulse |
+| `nodeStyle.glowDuration` | `10000` | Duration (ms) of the shared fixed-spread pulse; both renderers fade its opacity |
+| `nodeStyle.glowSpread` | `12` | Base glow spread used to size selected halos and expansion/collapse pulses (2D px / 3D world units) |
+| `nodeStyle.expansionGlowSpreadScale` | `0.9` | Fraction (0–1) of the selected halo's radial spread used by expansion/collapse pulses |
 | `nodeStyle.glowColor` | `[255, 234, 167]` | Shared expansion/collapse pulse color as `[r, g, b]` |
-| `nodeStyle.glowMaxOpacity` | `0.6` | Shared maximum pulse opacity (0–1) |
+| `nodeStyle.glowMaxOpacity` | `0.8` | Shared maximum pulse opacity (0–1) |
 | `nodeStyle.selectedGlowColor` | `[59, 130, 246]` | Persistent selected-node halo color as `[r, g, b]` |
+| `twoD.nodeStyle.glowSteps` | `16` | Base number of 2D gradient rings at the default `glowSpread`; ring count scales with actual width to keep fade density consistent for selected and expansion glows |
+
+The selected-node halo is hidden while an expansion/collapse pulse is active
+and returns after the pulse expires; the node's selected border remains visible.
 
 #### Shared `linkStyle` and `twoD.linkStyle`
 
@@ -237,12 +243,21 @@ layout settings, captions, and event handlers remain shared.
 | `fontSize` | `6` | Default link label font size (world units); a link's own `fontSize` takes precedence |
 | `fontWeightUnselected` | `400` | Font weight when not selected |
 | `fontWeightSelected` | `700` | Font weight when selected |
+| `edgeGap` | `2` | Shared gap between link endpoints and node borders, in graph/world units |
+| `selectedGlowColor` | `[59, 130, 246]` | Persistent selected/hovered link halo color as `[r, g, b]` |
+| `selectedGlowOpacity` | `0.72` | Persistent selected/hovered link halo opacity (0–1) |
+| `selectedGlowSpread` | `6` | Selected/hovered link halo spread (2D pixels / 3D world units) |
 | `twoD.linkStyle.arrowWidthRatio` | `1.6` | 2D arrow width-to-height ratio |
 | `twoD.linkStyle.arrowNotchRatio` | `0.2` | 2D arrow notch depth ratio |
 | `twoD.linkStyle.selfLoopCurveFactor` | `11.67` | 2D self-loop curve factor |
 | `twoD.linkStyle.parallelEdgeCurveMultiplier` | `0.4` | 2D parallel-edge curve multiplier |
 | `twoD.linkStyle.labelBackgroundPadding` | `0.3` | 2D label background padding (world units) |
-| `twoD.linkStyle.edgeGap` | `2` | 2D gap between edge tip and visible node border (px) |
+| `twoD.linkStyle.widthUnselected` | `1` | Fallback 2D link width in screen pixels when a link has no per-link `width` |
+| `twoD.linkStyle.widthSelected` | unset | Optional selected 2D link width in screen pixels; unset retains selected-width scaling |
+
+The selected-link halo appears whenever `isLinkSelected` returns `true`; an
+application can use the same predicate for both selection and hover. Dashed
+links retain their dash pattern through the halo.
 
 #### `simulation` — Force Simulation Tuning
 
@@ -283,6 +298,8 @@ layout settings, captions, and event handlers remain shared.
 - `threeD.linkWidth`: unselected 3D link width in world units; defaults to `0`
   (the existing hairline). The configured width and selected-link emphasis also
   apply to dashed links.
+- `threeD.linkWidthSelected`: optional selected 3D link width in world units.
+  When unset, selected links retain their existing width scaling.
 - `threeD.linkDashPattern(link)`: alternating dash/gap lengths in world units;
   return `[]` for a solid native link. If a link would exceed 4096 rendered
   segments, Canvas proportionally scales the dash and gap lengths and coarsens
@@ -373,7 +390,9 @@ In 3D:
 - Pausing the animation or pinning stops a `force` layout's simulation.
 - Nodes are spheres (cubes for `shape: 'square'`) with the caption underneath; selected nodes get an outline in their border color and selected links are drawn thicker. Individual captions are limited when either node or link count exceeds `threeD.largeGraph.maxLabeledElements` (default `1000`); the renderer continues to use Three.js frustum culling independently.
 - A node that was already pinned before dragging returns to its starting position; with `pinOnDragEnd` enabled, an unpinned node is pinned at its drop position.
-- Custom `twoD.node` / `twoD.link` canvas renderers, `twoD.linkLineDash` and the expand glow apply to 2D only.
+- Custom `twoD.node` / `twoD.link` canvas renderers and `twoD.linkLineDash`
+  apply to 2D only. The expansion pulse and selected-node halo use shared
+  settings in both renderers.
 - With `largeGraph.enabled`, offscreen 3D node styling and caption calculations are deferred, offscreen captions are hidden, and offscreen link-caption opacity updates are deferred. Camera movement, resize, simulation ticks and data/style changes refresh visibility; pending node changes are applied on re-entry. Bounds include caption extent and root `largeGraph.viewportPadding` (world units) to avoid clipping edge labels. All nodes and links remain in the simulation, and native Three.js frustum culling remains active.
 - Root `largeGraph` low-zoom settings hide labels and arrows at or below `lowZoomThreshold` in both dimensions and restore them when zooming in. In 3D, `getZoom()` uses camera distance, not a 2D screen scale. Disable `largeGraph.enabled` or the relevant `skip*AtLowZoom` setting to keep details visible. Hover tooltips remain available.
 
@@ -652,7 +671,7 @@ after the final Canvas release is not supported. Coordinate disposal with other
 owners; if a resource must remain usable independently, provide an independent
 copy of every needed resource. Resources hidden outside the returned object's
 traversed geometry/material graph remain caller-owned. See the
-[1.0.0 migration guide](./MIGRATION-v1.0.0.md#custom-threejs-visual-lifecycle)
+[0.5.0 migration guide](./MIGRATION-v0.5.0.md#custom-threejs-visual-lifecycle)
 for the full ownership contract and lifecycle tests.
 
 ## Utility Functions

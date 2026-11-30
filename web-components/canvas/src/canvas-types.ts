@@ -7,19 +7,25 @@ import type { Object3D } from "three";
 export interface NodeStyleConfig {
   /** Font family for node labels. Default: 'SofiaSans' */
   fontFamily?: string;
+  /** Font size for outside node captions in world units. Default: 6. */
+  captionFontSize?: number;
   /** Font weight when node is not selected. Default: 400 */
   fontWeightUnselected?: number;
   /** Font weight when node is selected. Default: 700 */
   fontWeightSelected?: number;
+  /** Stroke width when node is selected. Default: 1 */
+  strokeWidthSelected?: number;
+  /** Stroke width when node is not selected. Default: 0.5 */
+  strokeWidthUnselected?: number;
   /** Glow effect duration in ms after expand/collapse. Default: 10000 */
   glowDuration?: number;
-  /** Glow spread radius in px. Default: 12 */
+  /** Base glow spread used to size selected halos and expansion pulses (2D px / 3D world units). Default: 12 */
   glowSpread?: number;
-  /** Number of gradient rings in glow. Default: 16 */
-  glowSteps?: number;
+  /** Fraction of the selected halo's radial spread used by expansion/collapse pulses (0–1). Default: 0.9 */
+  expansionGlowSpreadScale?: number;
   /** Expansion glow color as [r, g, b]. Default: [255, 234, 167] (yellow) */
   glowColor?: [number, number, number];
-  /** Glow maximum opacity (0–1). Default: 0.6 */
+  /** Shared peak expansion-pulse and selected-halo opacity (0–1). Default: 0.8 */
   glowMaxOpacity?: number;
   /** Persistent selected-node halo color as [r, g, b]. Default: [59, 130, 246] (blue) */
   selectedGlowColor?: [number, number, number];
@@ -27,14 +33,15 @@ export interface NodeStyleConfig {
 
 /** Canvas-specific node style fields. */
 export interface TwoDNodeStyleConfig {
+  /** Base 2D gradient ring count at the default glowSpread; scales with actual glow width. Default: 16 */
+  glowSteps?: number;
   /**
-   * Fixed font size for node labels (world units). Default: 6.
-   * When set, text uses this exact size (no auto-scaling).
-   * For inside captions, textFillRatio takes precedence when positive.
+   * Fixed font size for inside node captions (world units). Default: 6.
+   * Used only when captionPosition is 'inside'; textFillRatio takes precedence when positive.
    */
   fontSize?: number;
   /**
-   * Fraction of node radius that text fills (0–1). Default: 0.85.
+   * Fraction of node radius that inside-caption text fills (0–1). Default: 0.85.
    * Inside captions auto-scale on one line to fit within this fraction of the node radius.
    * Takes precedence over fontSize when set.
    * Set to 0 and provide fontSize for fixed-size text.
@@ -44,10 +51,6 @@ export interface TwoDNodeStyleConfig {
   captionPosition?: 'inside' | 'above' | 'below' | 'left' | 'right';
   /** Gap between the node border and an outside 2D caption, in world units. Must be non-negative and finite. Default: 1. */
   captionGap?: number;
-  /** Stroke width when node is selected. Default: 1 */
-  strokeWidthSelected?: number;
-  /** Stroke width when node is not selected. Default: 0.5 */
-  strokeWidthUnselected?: number;
 }
 
 /** Link style fields shared by the 2D and 3D renderers. */
@@ -60,6 +63,14 @@ export interface LinkStyleConfig {
   fontWeightUnselected?: number;
   /** Font weight when link is selected. Default: 700 */
   fontWeightSelected?: number;
+  /** Gap between link endpoints and visible node borders, in graph/world units. Default: 2 */
+  edgeGap?: number;
+  /** Persistent selected-link halo color as [r, g, b]. Default: [59, 130, 246] (blue) */
+  selectedGlowColor?: [number, number, number];
+  /** Persistent selected-link halo opacity (0–1). Default: 0.72 */
+  selectedGlowOpacity?: number;
+  /** Persistent selected-link halo spread in 2D pixels / 3D world units. Default: 6 */
+  selectedGlowSpread?: number;
 }
 
 /** Canvas-specific link style fields. */
@@ -74,9 +85,19 @@ export interface TwoDLinkStyleConfig {
   parallelEdgeCurveMultiplier?: number;
   /** Label background padding (world units). Default: 0.3 */
   labelBackgroundPadding?: number;
-  /** Gap between edge tip and visible node border (in px). Default: 2 */
-  edgeGap?: number;
+  /** Fallback 2D link width in screen pixels when a link has no per-link width. */
+  widthUnselected?: number;
+  /** Selected 2D link width in screen pixels; unset retains the existing selected-width scaling. */
+  widthSelected?: number;
 }
+
+export type InternalTwoDLinkStyleConfig =
+  Required<Omit<TwoDLinkStyleConfig, "widthUnselected" | "widthSelected">>
+  & Pick<TwoDLinkStyleConfig, "widthUnselected" | "widthSelected">;
+
+export type InternalLinkStyleConfig =
+  Required<LinkStyleConfig & Omit<TwoDLinkStyleConfig, "widthUnselected" | "widthSelected">>
+  & Pick<TwoDLinkStyleConfig, "widthUnselected" | "widthSelected">;
 
 /** Force simulation parameters */
 export interface SimulationConfig {
@@ -350,6 +371,8 @@ export interface ThreeDConfig {
   largeGraph?: ThreeDLargeGraphConfig;
   /** Unselected tube width in world units. Zero retains the current hairline default. */
   linkWidth?: number;
+  /** Selected tube width in world units. Unset retains the existing selected-width scaling. */
+  linkWidthSelected?: number;
   /** Replaces a node's built-in body while retaining its caption and selection outline. */
   nodeObject?: (node: GraphNode, state: ThreeDRenderState) => Object3D;
   /** Replaces a link's built-in line while retaining its relationship label. */
@@ -369,7 +392,7 @@ export interface ThreeDConfig {
 
 export interface InternalTwoDConfig {
   nodeStyle: Required<TwoDNodeStyleConfig>;
-  linkStyle: Required<TwoDLinkStyleConfig>;
+  linkStyle: InternalTwoDLinkStyleConfig;
   interaction: Required<TwoDInteractionConfig>;
   linkLineDash?: (link: GraphLink) => number[];
   node?: TwoDConfig["node"];
@@ -379,6 +402,7 @@ export interface InternalTwoDConfig {
 export interface InternalThreeDConfig {
   largeGraph: Required<ThreeDLargeGraphConfig>;
   linkWidth: number;
+  linkWidthSelected?: number;
   nodeObject?: ThreeDConfig["nodeObject"];
   linkObject?: ThreeDConfig["linkObject"];
   linkDashPattern?: ThreeDConfig["linkDashPattern"];
@@ -396,7 +420,7 @@ export interface InternalCanvasConfig extends Omit<CanvasConfig, 'backgroundColo
   layoutOptions: LayoutOptions;
   pinOnDragEnd: boolean;
   nodeStyle: Required<NodeStyleConfig & TwoDNodeStyleConfig>;
-  linkStyle: Required<LinkStyleConfig & TwoDLinkStyleConfig>;
+  linkStyle: InternalLinkStyleConfig;
   simulation: Required<SimulationConfig>;
   interaction: Required<InteractionConfig & TwoDInteractionConfig>;
   largeGraph: Required<LargeGraphConfig>;
