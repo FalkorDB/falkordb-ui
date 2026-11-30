@@ -43,6 +43,7 @@ function createCtxSpy() {
     })),
     canvas: { width: 800, height: 600 },
     lineWidth: 1,
+    lineCap: "butt" as CanvasLineCap,
     strokeStyle: "#000",
     fillStyle: "#000",
     font: "12px sans-serif",
@@ -1478,10 +1479,14 @@ describe("link rendering", () => {
 
     canvas.setConfig({ isLinkSelected: () => true });
     const selectedCtx = createCtxSpy();
+    const selectedLineCaps: CanvasLineCap[] = [];
+    selectedCtx.stroke.mockImplementation(() => selectedLineCaps.push(selectedCtx.lineCap));
     const selectedStyles = trackStrokeStyles(selectedCtx);
     instance.callbacks.linkCanvasObject!(link, selectedCtx, 1);
     expect(selectedStyles.some(style => style.startsWith("rgba(59, 130, 246,"))).toBe(true);
     expect(selectedCtx.stroke.mock.calls.length).toBeGreaterThan(unselectedCtx.stroke.mock.calls.length + 12);
+    expect(selectedLineCaps).toContain("round");
+    expect(selectedCtx.lineCap).toBe("butt");
   });
 
   it("uses configured 2D link widths while preserving per-link unselected widths", () => {

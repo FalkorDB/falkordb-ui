@@ -222,7 +222,7 @@ export class LinkShaft extends THREE.Group {
   }
 
   private createGlowMesh(name: string) {
-    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), createGlowMaterial());
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), createGlowMaterial(THREE.DoubleSide));
     mesh.name = name;
     mesh.renderOrder = -1;
     mesh.visible = false;
@@ -308,29 +308,44 @@ export class LinkShaft extends THREE.Group {
 
   private createSolidGlowGeometry() {
     const shaftCurve = new TrimmedCurve(this.lastPath!, this.glowStart, this.glowShaftEnd);
-    return new THREE.TubeGeometry(
+    const tube = new THREE.TubeGeometry(
       shaftCurve,
       this.lastCurved ? 30 : 1,
       Math.max(0, this.width / 2 + this.glowSpread),
       12,
       false,
     );
+    const start = this.lastPath!.getPoint(this.glowStart);
+    return this.mergeGlowGeometries([tube, this.createGlowCap(start)]);
   }
 
   private createDashedGlowGeometry(segments: number[]) {
     const radius = Math.max(0, this.width / 2 + this.glowSpread);
     const geometries: THREE.BufferGeometry[] = [];
+    let startCap: THREE.Vector3 | null = null;
     for (let index = 0; index < segments.length; index += 6) {
       const start = new THREE.Vector3(segments[index], segments[index + 1], segments[index + 2]);
       const end = new THREE.Vector3(segments[index + 3], segments[index + 4], segments[index + 5]);
       if (start.distanceToSquared(end) === 0) continue;
+      if (!startCap) startCap = start.clone();
       geometries.push(new THREE.TubeGeometry(new THREE.LineCurve3(start, end), 1, radius, 12, false));
     }
 
-    if (geometries.length === 0) return new THREE.BufferGeometry();
+    if (!startCap) return new THREE.BufferGeometry();
+    geometries.push(this.createGlowCap(startCap));
+    return this.mergeGlowGeometries(geometries);
+  }
+
+  private createGlowCap(position: THREE.Vector3) {
+    const cap = new THREE.SphereGeometry(Math.max(0, this.width / 2 + this.glowSpread), 12, 8);
+    cap.translate(position.x, position.y, position.z);
+    return cap;
+  }
+
+  private mergeGlowGeometries(geometries: THREE.BufferGeometry[]) {
     const merged = mergeGeometries(geometries, false);
     geometries.forEach(geometry => geometry.dispose());
-    if (!merged) throw new Error("Unable to merge dashed 3D link glow geometry.");
+    if (!merged) throw new Error("Unable to merge 3D link glow geometry.");
     return merged;
   }
 }

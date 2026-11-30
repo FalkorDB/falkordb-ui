@@ -52,7 +52,7 @@ describe("3D edge shaft", () => {
     expect(positions.getX(1)).toBe(150);
   });
 
-  it("extends the halo from the source edge over the arrow to the target edge", () => {
+  it("rounds the halo at the source edge while extending it over the arrow", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -63,10 +63,19 @@ describe("3D edge shaft", () => {
     const shaftBounds = new THREE.Box3().setFromObject(shaftGlow);
     const arrowBounds = new THREE.Box3().setFromObject(arrowGlow);
 
-    expect(shaftBounds.min.x).toBeCloseTo(10);
+    expect(shaftBounds.min.x).toBeCloseTo(3);
     expect(shaftBounds.max.x).toBeCloseTo(166);
     expect(arrowBounds.min.x).toBeLessThan(166);
     expect(arrowBounds.max.x).toBeCloseTo(186);
+  });
+
+  it("renders the 3D link halo from both sides", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20, 6, 4);
+
+    const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    expect(shaftGlow.material.side).toBe(THREE.DoubleSide);
   });
 
   it("updates arrow halo orientation when a curved link tangent changes", () => {

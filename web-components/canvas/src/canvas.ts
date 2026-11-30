@@ -2382,8 +2382,10 @@ class FalkorDBCanvas extends HTMLElement {
     if (!isSelected || selectedGlowOpacity <= 0 || selectedGlowSpread <= 0) return;
 
     const originalLineWidth = ctx.lineWidth;
+    const originalLineCap = ctx.lineCap;
     const originalStrokeStyle = ctx.strokeStyle;
     ctx.save();
+    ctx.lineCap = "round";
     const [red, green, blue] = selectedGlowColor;
     const steps = Math.max(1, Math.ceil(selectedGlowSpread * 2));
     for (let step = steps; step >= 1; step--) {
@@ -2396,6 +2398,7 @@ class FalkorDBCanvas extends HTMLElement {
     }
     ctx.restore();
     ctx.lineWidth = originalLineWidth;
+    ctx.lineCap = originalLineCap;
     ctx.strokeStyle = originalStrokeStyle;
   }
 

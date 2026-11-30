@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-export function createGlowMaterial(): THREE.ShaderMaterial {
+export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       borderColor: { value: new THREE.Color() },
@@ -61,7 +61,7 @@ export function createGlowMaterial(): THREE.ShaderMaterial {
         #include <colorspace_fragment>
       }
     `,
-    side: THREE.BackSide,
+    side,
     transparent: true,
     depthWrite: false,
   });
