@@ -17,7 +17,6 @@ import {
   ARROW_SIZE,
   LINK_DISTANCE,
   LINK_WIDTH,
-  SELECTED_BORDER_SCALE,
   SELECTED_GLOW_OPACITY_SCALE,
   getContrastTextColor,
   getNodeDisplayText,
@@ -27,6 +26,7 @@ import {
 import { DEFAULT_LEVEL_DISTANCE, computeRadialPositions, computeTreePositions } from "./layouts.js";
 import { NodeInstances } from "./node-instances.js";
 import { LinkShaft } from "./link-shaft.js";
+import { createGlowMaterial } from "./glow-material.js";
 import { ForceLayoutClient } from "./force-layout-client.js";
 import type { LayoutNode } from "./force-layout.js";
 
@@ -100,7 +100,7 @@ type NodeParts = {
   outline: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial | THREE.ShaderMaterial>;
   outlineMaterial: THREE.MeshBasicMaterial;
   selectionOutlineMaterial: THREE.ShaderMaterial | null;
-  expansionGlow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null;
+  expansionGlow: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null;
   label: THREE.Sprite | null;
   labelText: string;
   labelRevision: number;
@@ -403,6 +403,8 @@ export class Graph3D {
 
   private appliedUnselectedLinkWidth: number | undefined;
 
+  private appliedSelectedLinkWidth: number | undefined;
+
   /**
    * The library lays data out on a debounced update, so until the engine next
    * reports, node positions are still the starting cluster. A fit asked for in
@@ -440,7 +442,7 @@ export class Graph3D {
       .linkLabel((link) => link.relationship)
       .linkOpacity(0.9)
       .linkCurvature("curve")
-      .linkDirectionalArrowRelPos(1)
+      .linkDirectionalArrowRelPos((link) => this.arrowRelativePosition(link))
       .nodeThreeObject((node) => this.createNodeObject(node))
       .linkThreeObjectExtend(false)
       .linkThreeObject((link) => this.createLinkObject(link))
@@ -642,6 +644,8 @@ export class Graph3D {
           parts.label.material.opacity = state.opacity;
         }
         this.linkShafts.get(link)?.setStyle(linkWidth, this.shaftMaterial(link));
+        const currentParts = this.linkParts.get(link);
+        if (currentParts) this.updateLinkGlow(link, currentParts);
       }
 
       this.updateDetailVisibility();
@@ -1265,18 +1269,21 @@ export class Graph3D {
       .map((link) => link.id)
       .join(",");
     const unselectedWidth = this.host.config.modeConfig.threeD.linkWidth;
+    const selectedWidth = this.host.config.modeConfig.threeD.linkWidthSelected;
     if (
       !force
       && selection === this.linkSelection
       && unselectedWidth === this.appliedUnselectedLinkWidth
+      && selectedWidth === this.appliedSelectedLinkWidth
     ) return;
     this.linkSelection = selection;
     this.appliedUnselectedLinkWidth = unselectedWidth;
+    this.appliedSelectedLinkWidth = selectedWidth;
 
     this.graph
       .linkWidth((link) => (
         this.isLinkSelected(link)
-          ? Math.max(link.width ?? LINK_WIDTH, unselectedWidth) * SELECTED_LINK_WIDTH
+          ? selectedWidth ?? Math.max(link.width ?? LINK_WIDTH, unselectedWidth) * SELECTED_LINK_WIDTH
           : unselectedWidth
       ));
     this.updateArrows();
@@ -1316,8 +1323,54 @@ export class Graph3D {
       : 0;
   }
 
+  private arrowRelativePosition(link: GraphLink): number {
+    const source = link.source;
+    const target = link.target;
+    if (typeof source === "number" || typeof target === "number") return 1;
+
+    const curve = (link as GraphLink & { __curve?: THREE.Curve<THREE.Vector3> | null }).__curve;
+    const sourcePosition = source as GraphNode & Vec3;
+    const targetPosition = target as GraphNode & Vec3;
+    const pathLength = curve?.getLength() ?? Math.hypot(
+      (targetPosition.x ?? 0) - (sourcePosition.x ?? 0),
+      (targetPosition.y ?? 0) - (sourcePosition.y ?? 0),
+      (targetPosition.z ?? 0) - (sourcePosition.z ?? 0),
+    );
+    const sourceRadius = source.size;
+    const targetRadius = target.size;
+    const arrowLength = this.arrowLength(link);
+    const availableLength = pathLength - sourceRadius - targetRadius - arrowLength;
+    if (availableLength <= 0) return 1;
+
+    const targetBorderWidth = this.endpointRadius(target) - targetRadius;
+    const targetGap = targetBorderWidth + this.host.config.linkStyle.edgeGap;
+    return THREE.MathUtils.clamp(1 - targetGap / availableLength, 0, 1);
+  }
+
+  private endpointRadius(node: GraphNode | number): number {
+    if (typeof node === "number" || !node) return 0;
+    const strokeWidth = this.host.config.isNodeSelected?.(node)
+      ? this.host.config.nodeStyle.strokeWidthSelected
+      : this.host.config.nodeStyle.strokeWidthUnselected;
+    return node.size + strokeWidth;
+  }
+
   private isLinkSelected(link: GraphLink): boolean {
     return this.host.config.isLinkSelected?.(link) ?? false;
+  }
+
+  private updateLinkGlow(link: GraphLink, parts: LinkParts) {
+    const { selectedGlowColor, selectedGlowOpacity, selectedGlowSpread } = this.host.config.linkStyle;
+    const state = this.linkRenderState(link);
+    const opacity = selectedGlowOpacity * state.opacity;
+    const shaft = parts.shaft;
+    if (!shaft) return;
+    shaft.setGlowStyle(
+      selectedGlowColor,
+      opacity,
+      selectedGlowSpread,
+      state.selected,
+    );
   }
 
   private linkOpacity(link: GraphLink): number {
@@ -1453,14 +1506,14 @@ export class Graph3D {
         config.nodeStyle.glowSpread,
         config.nodeStyle.glowMaxOpacity,
       )
-      : node.size * 1.05);
+      : node.size + config.nodeStyle.strokeWidthUnselected);
     const borderColor = node.borderColor ?? config.foregroundColor;
     if (parts.borderColor !== borderColor) {
       parts.outlineMaterial.color.set(borderColor);
       parts.borderColor = borderColor;
     }
     parts.outlineMaterial.opacity = opacity;
-    parts.outlineMaterial.transparent = opacity < 1;
+    parts.outlineMaterial.transparent = opacity < 1 || !!parts.expansionGlow;
     if (state.selected) {
       const selectionOutline = parts.selectionOutlineMaterial ??=
         this.createSelectionOutlineMaterial();
@@ -1482,7 +1535,10 @@ export class Graph3D {
       selectionOutline.uniforms.bodyFacingThreshold.value =
         Math.sqrt(Math.max(0, 1 - (node.size / outerRadius) ** 2));
       selectionOutline.uniforms.borderFacingThreshold.value =
-        Math.sqrt(Math.max(0, 1 - (node.size * SELECTED_BORDER_SCALE / outerRadius) ** 2));
+        Math.sqrt(Math.max(
+          0,
+          1 - ((node.size + config.nodeStyle.strokeWidthSelected) / outerRadius) ** 2,
+        ));
       selectionOutline.uniforms.squareShape.value = node.shape === "square" ? 1 : 0;
       outline.material = selectionOutline;
       outline.renderOrder = 2;
@@ -1505,7 +1561,7 @@ export class Graph3D {
       const text = showCaption
         ? getNodeDisplayText(node, config.captionsKeys, config.showPropertyKeyPrefix)
         : "";
-      const labelStyle = JSON.stringify([node.size, config.nodeStyle.fontWeightUnselected, config.nodeStyle.fontFamily,
+      const labelStyle = JSON.stringify([node.size, config.nodeStyle.captionFontSize, config.nodeStyle.fontWeightUnselected, config.nodeStyle.fontFamily,
         config.backgroundColor, config.interaction.contrastThreshold]);
       if (text !== parts.labelText || labelStyle !== parts.labelStyle) {
         if (parts.label) {
@@ -1517,7 +1573,7 @@ export class Graph3D {
           parts.label.material.dispose();
         }
         parts.label = this.createTextSprite(text, {
-          height: Math.max(node.size * 0.6, 3),
+          height: config.nodeStyle.captionFontSize,
           font: `${config.nodeStyle.fontWeightUnselected} ${LABEL_TEXTURE_HEIGHT * 0.8}px ${config.nodeStyle.fontFamily}`,
           color: getContrastTextColor(config.backgroundColor, config.interaction.contrastThreshold),
         });
@@ -1543,83 +1599,17 @@ export class Graph3D {
     geometry: THREE.BufferGeometry,
     name: string,
     renderOrder: number,
-  ): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> {
-    const glow = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-      side: THREE.BackSide,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    }));
+  ): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
+    const material = this.createSelectionOutlineMaterial();
+    material.uniforms.borderOpacity.value = 0;
+    const glow = new THREE.Mesh(geometry, material);
     glow.name = name;
     glow.renderOrder = renderOrder;
     return glow;
   }
 
   private createSelectionOutlineMaterial(): THREE.ShaderMaterial {
-    return new THREE.ShaderMaterial({
-      uniforms: {
-        borderColor: { value: new THREE.Color() },
-        borderOpacity: { value: 1 },
-        glowColor: { value: new THREE.Color() },
-        glowOpacity: { value: 0 },
-        glowFalloffExponent: { value: 2 },
-        borderCoreThreshold: { value: 0.5 },
-        bodyFacingThreshold: { value: 0 },
-        borderFacingThreshold: { value: 0 },
-        squareShape: { value: 0 },
-      },
-      vertexShader: `
-        varying vec3 vOutlineNormal;
-        varying vec3 vOutlineViewPosition;
-
-        void main() {
-          vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
-          vOutlineNormal = normalize(normalMatrix * normal);
-          vOutlineViewPosition = -viewPosition.xyz;
-          gl_Position = projectionMatrix * viewPosition;
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 borderColor;
-        uniform float borderOpacity;
-        uniform vec3 glowColor;
-        uniform float glowOpacity;
-        uniform float glowFalloffExponent;
-        uniform float borderCoreThreshold;
-        uniform float bodyFacingThreshold;
-        uniform float borderFacingThreshold;
-        uniform float squareShape;
-        varying vec3 vOutlineNormal;
-        varying vec3 vOutlineViewPosition;
-
-        void main() {
-          float facing = abs(dot(normalize(vOutlineNormal), normalize(vOutlineViewPosition)));
-          float bodyThreshold = mix(bodyFacingThreshold, 0.65, squareShape);
-          float borderThreshold = mix(borderFacingThreshold, 0.15, squareShape);
-          float borderInner = max(bodyThreshold, borderThreshold + 0.001);
-          float borderBand = smoothstep(borderThreshold, borderInner, facing);
-          float surfaceRadiusRatio = sqrt(max(1.0 - facing * facing, 0.0));
-          float nodeRadiusRatio = sqrt(max(1.0 - bodyFacingThreshold * bodyFacingThreshold, 0.0));
-          float glowT = clamp(
-            (surfaceRadiusRatio - nodeRadiusRatio) / max(1.0 - nodeRadiusRatio, 0.001),
-            0.0,
-            1.0
-          );
-          float glowBand = squareShape > 0.5
-            ? 1.0 - smoothstep(0.0, bodyThreshold, facing)
-            : pow(1.0 - glowT, glowFalloffExponent);
-          float borderCore = step(borderCoreThreshold, borderBand);
-          float alpha = max(borderOpacity * borderCore, glowOpacity * glowBand);
-          vec3 color = mix(glowColor, borderColor, borderCore);
-          gl_FragColor = vec4(color, alpha);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }
-      `,
-      side: THREE.BackSide,
-      transparent: true,
-      depthWrite: false,
-    });
+    return createGlowMaterial();
   }
 
   private disposeNodeGlow<T extends THREE.Material>(glow: THREE.Mesh<THREE.BufferGeometry, T>) {
@@ -1632,13 +1622,38 @@ export class Graph3D {
     const expandTime = node.expand?.[1];
     const duration = nodeStyle.glowDuration;
     const age = expandTime ? Math.max(0, Date.now() - expandTime.getTime()) : duration;
+    const baseScale = node.size * (parts.renderState.selected ? SELECTED_OUTLINE_SCALE : 1.05);
+    const selectedOuterRadius = getSelectedNodeOutlineRadius(
+      node.size,
+      nodeStyle.glowSpread,
+      nodeStyle.glowMaxOpacity,
+    );
+    const selectedGlowSpread = nodeStyle.glowSpread > 0 && nodeStyle.glowMaxOpacity > 0
+      ? Math.max(0, selectedOuterRadius - node.size)
+      : 0;
+    const outerRadius = node.size + selectedGlowSpread * nodeStyle.expansionGlowSpreadScale;
+    const active = !!expandTime
+      && duration > 0
+      && age < duration
+      && outerRadius > baseScale
+      && nodeStyle.glowMaxOpacity > 0;
+    const outlineTransparent = parts.renderState.opacity < 1 || active;
+    if (parts.outlineMaterial.transparent !== outlineTransparent) {
+      // Opaque outlines render before transparent glows, regardless of renderOrder.
+      parts.outlineMaterial.transparent = outlineTransparent;
+      parts.outlineMaterial.needsUpdate = true;
+    }
+    if (parts.selectionOutlineMaterial) {
+      parts.selectionOutlineMaterial.uniforms.glowOpacity.value = active
+        ? 0
+        : parts.renderState.selected && nodeStyle.glowSpread > 0
+          ? nodeStyle.glowMaxOpacity * SELECTED_GLOW_OPACITY_SCALE * parts.renderState.opacity
+          : 0;
+    }
     if (
-      !expandTime
-      || duration <= 0
-      || age >= duration
-      || nodeStyle.glowSpread <= 0
-      || nodeStyle.glowMaxOpacity <= 0
+      !active
     ) {
+      parts.outline.renderOrder = parts.renderState.selected ? 2 : 0;
       if (parts.expansionGlow) {
         this.disposeNodeGlow(parts.expansionGlow);
         parts.expansionGlow = null;
@@ -1646,15 +1661,23 @@ export class Graph3D {
       return;
     }
 
-    const glow = parts.expansionGlow ??= this.createNodeGlow(parts.body.geometry, "expansion-node-glow", 3);
+    parts.outline.renderOrder = 2;
+    const glow = parts.expansionGlow ??= this.createNodeGlow(parts.body.geometry, "expansion-node-glow", 1);
     if (!glow.parent) parts.group.add(glow);
     glow.onBeforeRender = () => this.updateExpansionGlow(node, parts);
     const progress = age / duration;
-    const baseScale = node.size * (parts.renderState.selected ? SELECTED_OUTLINE_SCALE : 1.05);
     const [red, green, blue] = nodeStyle.glowColor;
-    glow.material.color.setRGB(red / 255, green / 255, blue / 255, THREE.SRGBColorSpace);
-    glow.scale.setScalar(baseScale + nodeStyle.glowSpread * progress);
-    glow.material.opacity = nodeStyle.glowMaxOpacity * (1 - progress) * parts.renderState.opacity;
+    const material = glow.material;
+    material.uniforms.glowColor.value.setRGB(red / 255, green / 255, blue / 255, THREE.SRGBColorSpace);
+    material.uniforms.borderColor.value.copy(material.uniforms.glowColor.value);
+    material.uniforms.borderOpacity.value = 0;
+    material.uniforms.glowOpacity.value =
+      nodeStyle.glowMaxOpacity * (1 - progress) * parts.renderState.opacity;
+    material.uniforms.bodyFacingThreshold.value = Math.sqrt(
+      Math.max(0, 1 - (baseScale / outerRadius) ** 2),
+    );
+    material.uniforms.squareShape.value = node.shape === "square" ? 1 : 0;
+    glow.scale.setScalar(outerRadius);
     glow.visible = true;
     this.requestRender(duration - age);
   }
@@ -1693,6 +1716,7 @@ export class Graph3D {
       dashMaterialShared: !!dashedLine && width > 0,
       shaft,
     };
+    this.updateLinkGlow(link, parts);
     if (previous) {
       this.linkParts.delete(previous.link);
       this.linkShafts.delete(previous.link);
@@ -1814,15 +1838,18 @@ export class Graph3D {
         opacity: 0.9,
         transparent: true,
       });
-    return width > 0
+    const line = width > 0
       ? new THREE.Mesh(geometry, material)
       : new THREE.LineSegments(geometry, material);
+    line.name = "link-dash";
+    return line;
   }
 
   private linkRenderWidth(link: GraphLink, state: ThreeDRenderState): number {
     const unselectedWidth = this.host.config.modeConfig.threeD.linkWidth;
     return state.selected
-      ? Math.max(link.width ?? LINK_WIDTH, unselectedWidth) * SELECTED_LINK_WIDTH
+      ? this.host.config.modeConfig.threeD.linkWidthSelected
+        ?? Math.max(link.width ?? LINK_WIDTH, unselectedWidth) * SELECTED_LINK_WIDTH
       : unselectedWidth;
   }
 
@@ -1833,6 +1860,7 @@ export class Graph3D {
   ): boolean {
     const parts = this.linkParts.get(link);
     const curve = (link as GraphLink & { __curve?: THREE.Curve<THREE.Vector3> | null }).__curve;
+    const edgeGap = this.host.config.linkStyle.edgeGap;
     const midpoint = curve
       ? curve.getPoint(0.5)
       : new THREE.Vector3(
@@ -1843,16 +1871,31 @@ export class Graph3D {
 
     const shaft = parts?.shaft ?? (object instanceof LinkShaft ? object : null);
     if (shaft) {
+      const sourceRadius = this.endpointRadius(link.source);
+      const targetRadius = this.endpointRadius(link.target);
       if (parts?.dashedLine) {
-        const scaled = updateDashedLine(
+        const { scaled, segments } = updateDashedLine(
           parts.dashedLine,
           parts.dashPattern,
           coordinates,
           curve,
-          typeof link.target === "number" ? 0 : link.target.size,
+          targetRadius,
           this.arrowLength(link),
           parts.dashWidth,
+          sourceRadius,
+          edgeGap,
         );
+        shaft.update(
+          new THREE.Vector3(coordinates.start.x, coordinates.start.y, coordinates.start.z ?? 0),
+          new THREE.Vector3(coordinates.end.x, coordinates.end.y, coordinates.end.z ?? 0),
+          curve ?? null,
+          targetRadius,
+          this.arrowLength(link),
+          sourceRadius,
+          edgeGap,
+          segments,
+        );
+        shaft.setShaftVisible(false);
         if (scaled && !this.warnedDashPatternScaling) {
           this.warnedDashPatternScaling = true;
           console.warn("[FalkorDBCanvas] A 3D dash pattern exceeded the per-link segment limit; dash and gap lengths were scaled proportionally.");
@@ -1878,6 +1921,16 @@ export class Graph3D {
           object.position.set(0, 0, 0);
           parts.customVisual.position.copy(midpoint);
         }
+        shaft.update(
+          new THREE.Vector3(coordinates.start.x, coordinates.start.y, coordinates.start.z ?? 0),
+          new THREE.Vector3(coordinates.end.x, coordinates.end.y, coordinates.end.z ?? 0),
+          curve ?? null,
+          targetRadius,
+          this.arrowLength(link),
+          sourceRadius,
+          edgeGap,
+        );
+        shaft.setShaftVisible(false);
         if (parts.label) {
           parts.label.position.copy(midpoint);
           this.syncLinkLabel(link, parts.label);
@@ -1890,8 +1943,10 @@ export class Graph3D {
         new THREE.Vector3(coordinates.start.x, coordinates.start.y, coordinates.start.z ?? 0),
         new THREE.Vector3(coordinates.end.x, coordinates.end.y, coordinates.end.z ?? 0),
         curve ?? null,
-        typeof link.target === "number" ? 0 : link.target.size,
+        targetRadius,
         this.arrowLength(link),
+        sourceRadius,
+        edgeGap,
       );
       if (parts?.label) this.syncLinkLabel(link, parts.label);
       object.position.set(0, 0, 0);
@@ -1942,6 +1997,7 @@ export class Graph3D {
       dashMaterialShared: !!dashedLine && width > 0,
       shaft,
     };
+    this.updateLinkGlow(link, next);
     this.disposeLinkParts(parts, next);
     this.linkParts.set(link, next);
     this.linkPartsById.set(link.id, { link, parts: next });
@@ -2078,19 +2134,28 @@ function updateDashedLine(
   targetRadius = 0,
   arrowLength = 0,
   width = 0,
-): boolean {
+  sourceRadius = 0,
+  edgeGap = 0,
+): { scaled: boolean; segments: number[] } {
   const maxLineSegments = 4096;
   const start = new THREE.Vector3(coordinates.start.x, coordinates.start.y, coordinates.start.z);
   const end = new THREE.Vector3(coordinates.end.x, coordinates.end.y, coordinates.end.z);
   curve?.updateArcLengths();
   const length = curve?.getLength() ?? start.distanceTo(end);
-  const endParameter = length > 0
-    ? THREE.MathUtils.clamp(1 - (targetRadius + arrowLength) / length, 0, 1)
+  const startParameter = length > 0
+    ? THREE.MathUtils.clamp((sourceRadius + edgeGap) / length, 0, 1)
     : 0;
-  const renderedLength = curve
+  const endParameter = length > 0
+    ? THREE.MathUtils.clamp(1 - (targetRadius + arrowLength + edgeGap) / length, startParameter, 1)
+    : 0;
+  const startDistance = curve
+    ? getCurveLengthAtParameter(curve, startParameter)
+    : length * startParameter;
+  const endDistance = curve
     ? getCurveLengthAtParameter(curve, endParameter)
     : length * endParameter;
-  if (pattern.length === 0) return false;
+  const renderedLength = Math.max(0, endDistance - startDistance);
+  if (pattern.length === 0) return { scaled: false, segments: [] };
 
   let patternScale = 1;
   let positions: number[] = [];
@@ -2118,11 +2183,11 @@ function updateDashedLine(
         }
         generatedSegments += segments;
         for (let segment = 0; segment < segments; segment++) {
-          const segmentStart = distance + (span * segment) / segments;
-          const segmentEnd = distance + (span * (segment + 1)) / segments;
+          const segmentStart = startDistance + distance + (span * segment) / segments;
+          const segmentEnd = startDistance + distance + (span * (segment + 1)) / segments;
           const from = curve ? curve.getPointAt(segmentStart / length) : start.clone().lerp(end, segmentStart / length);
           const to = curve
-            ? segmentEnd >= renderedLength ? curve.getPoint(endParameter) : curve.getPointAt(segmentEnd / length)
+            ? segmentEnd >= endDistance ? curve.getPoint(endParameter) : curve.getPointAt(segmentEnd / length)
             : start.clone().lerp(end, segmentEnd / length);
           positions.push(from.x, from.y, from.z, to.x, to.y, to.z);
         }
@@ -2161,7 +2226,7 @@ function updateDashedLine(
     line.geometry.setDrawRange(0, positions.length / 3);
     line.geometry.computeBoundingSphere();
   }
-  return patternScale > 1;
+  return { scaled: patternScale > 1, segments: positions };
 }
 
 function getCurveLengthAtParameter(curve: THREE.Curve<THREE.Vector3>, parameter: number): number {

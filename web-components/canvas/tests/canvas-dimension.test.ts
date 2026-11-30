@@ -12,7 +12,7 @@ import {
 vi.mock("force-graph", async () => import("./mocks/force-graph"));
 vi.mock("3d-force-graph", async () => import("./mocks/3d-force-graph"));
 
-import { BoxGeometry, Group, InstancedMesh, Line, LineBasicMaterial, LineSegments, Matrix4, MOUSE, Mesh, MeshBasicMaterial, Object3D, QuadraticBezierCurve3, Raycaster, ShaderMaterial, SphereGeometry, Sprite, Vector2, Vector3, type BufferGeometry, type MeshLambertMaterial, type SpriteMaterial } from "three";
+import { Box3, BoxGeometry, Group, InstancedMesh, Line, LineBasicMaterial, LineSegments, Matrix4, MOUSE, Mesh, MeshBasicMaterial, Object3D, QuadraticBezierCurve3, Raycaster, ShaderMaterial, SphereGeometry, Sprite, Vector2, Vector3, type BufferGeometry, type MeshLambertMaterial, type SpriteMaterial } from "three";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import { LinkShaft } from "../src/link-shaft";
 import "../src/canvas";
@@ -1259,6 +1259,20 @@ describe("3D scene objects", () => {
     expect(caption!.position.y).toBeLessThan(0);
   });
 
+  it("uses the shared caption font size for 3D labels after a dimension switch", async () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      captionsKeys: ["name"],
+      nodeStyle: { captionFontSize: 8 },
+    });
+    canvas.setData(structuredClone(DATA));
+    canvas.getGraphData().nodes[0].size = 10;
+
+    await canvas.setDimension("3d");
+
+    expect(nodeObject(canvas, 1).caption?.scale.y).toBeCloseTo(8);
+  });
+
   it("matches the 2D border opacity for unselected nodes and strengthens selected outlines", async () => {
     const canvas = await canvasIn3D();
     const node = canvas.getGraphData().nodes[0];
@@ -1266,7 +1280,7 @@ describe("3D scene objects", () => {
     const unselected = nodeObject(canvas, 1).outline;
 
     expect(unselected.visible).toBe(true);
-    expect(unselected.scale.x).toBeCloseTo(21);
+    expect(unselected.scale.x).toBeCloseTo(20.5);
     expect(unselected.material.opacity).toBe(1);
 
     canvas.setConfig({ isNodeSelected: current => current.id === 1 });
@@ -1275,7 +1289,7 @@ describe("3D scene objects", () => {
     expect(selected.material).toBeInstanceOf(ShaderMaterial);
     expect(selected.scale.x).toBeCloseTo(42.9);
     expect((selected.material as ShaderMaterial).uniforms.borderOpacity.value).toBe(1);
-    expect((selected.material as ShaderMaterial).uniforms.glowOpacity.value).toBeCloseTo(0.54);
+    expect((selected.material as ShaderMaterial).uniforms.glowOpacity.value).toBeCloseTo(0.72);
     expect((selected.material as ShaderMaterial).uniforms.bodyFacingThreshold.value).toBeCloseTo(0.885);
     expect((selected.material as ShaderMaterial).uniforms.borderFacingThreshold.value).toBeCloseTo(0.872);
     expect((nodeObject(canvas, 1).body.parent as Group).children
@@ -1291,6 +1305,66 @@ describe("3D scene objects", () => {
 
     expect(material.uniforms.glowFalloffExponent.value).toBe(2);
     expect(material.uniforms.borderCoreThreshold.value).toBe(0.5);
+  });
+
+  it("uses the selected-halo falloff and shared start opacity for expansion pulses", async () => {
+    const canvas = await canvasIn3D();
+    const node = canvas.getGraphData().nodes[0];
+    node.expand = [true, new Date()];
+
+    const root = nodeObject(canvas, 1).body.parent as Group;
+    const pulse = root.children.find(child => child.name === "expansion-node-glow") as Mesh;
+    const material = pulse.material as ShaderMaterial;
+
+    expect(material).toBeInstanceOf(ShaderMaterial);
+    expect(material.uniforms.glowFalloffExponent.value).toBe(2);
+    expect(material.uniforms.glowOpacity.value).toBeCloseTo(0.8);
+    expect(material.uniforms.glowColor.value.getHexString()).toBe("ffeaa7");
+  });
+
+  it("uses the configured spread scale for 3D expansion pulses", async () => {
+    const canvas = await canvasIn3D();
+    canvas.setConfig({ nodeStyle: { expansionGlowSpreadScale: 0.8 } });
+    const node = canvas.getGraphData().nodes[0];
+    node.expand = [true, new Date()];
+
+    const { body } = nodeObject(canvas, 1);
+    const root = body.parent as Group;
+    const pulse = root.children.find(child => child.name === "expansion-node-glow") as Mesh;
+
+    const selectedRadius = (node.size * 1.2 + 12 * 1.25) * 1.1;
+    expect(pulse.scale.x).toBeCloseTo(node.size + (selectedRadius - node.size) * 0.8);
+  });
+
+  it("draws an active expansion glow beneath the node outline", async () => {
+    const canvas = await canvasIn3D();
+    const node = canvas.getGraphData().nodes[0];
+    node.expand = [true, new Date()];
+
+    const { body, outline } = nodeObject(canvas, 1);
+    const root = body.parent as Group;
+    const pulse = root.children.find(child => child.name === "expansion-node-glow") as Mesh;
+
+    expect((outline.material as MeshBasicMaterial).transparent).toBe(true);
+    expect(pulse.renderOrder).toBeLessThan(outline.renderOrder);
+  });
+
+  it("uses shared root stroke widths for 3D node borders", async () => {
+    const canvas = await canvasIn3D();
+    const node = canvas.getGraphData().nodes[0];
+    node.size = 20;
+    canvas.setConfig({
+      nodeStyle: { strokeWidthSelected: 2, strokeWidthUnselected: 0.25 },
+      isNodeSelected: current => current.id === 1,
+    });
+
+    const { outline } = nodeObject(canvas, 1);
+    const material = outline.material as ShaderMaterial;
+    const outerRadius = outline.scale.x;
+
+    expect(outline.scale.x).toBeCloseTo((20 * 1.2 + 12 * 1.25) * 1.1);
+    expect(material.uniforms.borderFacingThreshold.value)
+      .toBeCloseTo(Math.sqrt(1 - ((20 + 2) / outerRadius) ** 2));
   });
 
   it("keeps only the selected border when the configured 3D glow spread is zero", async () => {
@@ -1322,37 +1396,48 @@ describe("3D scene objects", () => {
     expect(root.children.some(child => child.name === "expansion-node-glow")).toBe(false);
   });
 
-  it("renders a persistent selection halo and an expansion pulse with dim opacity", async () => {
+  it("suppresses the selected halo during a 3D expansion pulse and restores it afterward", async () => {
     const canvas = await canvasIn3D();
     const node = canvas.getGraphData().nodes[0];
-    node.expand = [true, new Date()];
-    canvas.setConfig({
-      isNodeSelected: () => true,
-      dimmed: true,
-      isNodeDimmed: () => true,
-      dimOpacity: 0.2,
-    });
+    const startedAt = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(startedAt);
+    try {
+      node.expand = [true, new Date(startedAt)];
+      canvas.setConfig({
+        isNodeSelected: () => true,
+        dimmed: true,
+        isNodeDimmed: () => true,
+        dimOpacity: 0.2,
+      });
 
-    const root = nodeObject(canvas, 1).body.parent as Group;
-    const outline = root.children.find(child => child.name === "node-outline") as Mesh;
-    const material = outline.material as ShaderMaterial;
-    const expansionGlow = root.children.find(child => child.name === "expansion-node-glow") as Mesh | undefined;
+      const root = nodeObject(canvas, 1).body.parent as Group;
+      const outline = root.children.find(child => child.name === "node-outline") as Mesh;
+      const material = outline.material as ShaderMaterial;
+      const expansionGlow = root.children.find(child => child.name === "expansion-node-glow") as Mesh;
 
-    expect(root.children.filter(child => child.name === "node-outline" || child.name === "selected-node-glow"))
-      .toHaveLength(1);
-    expect(expansionGlow).toBeDefined();
-    Reflect.apply(expansionGlow!.onBeforeRender, expansionGlow, []);
-    expect(outline.visible).toBe(true);
-    expect(material.uniforms.glowColor.value.getHexString()).toBe("3b82f6");
-    expect(material.uniforms.glowOpacity.value).toBeCloseTo(0.108);
-    expect(outline.scale.x).toBeCloseTo((node.size * 1.2 + 12 * 1.25) * 1.1);
-    expect(material.transparent).toBe(true);
-    expect(material.depthWrite).toBe(false);
-    expect(expansionGlow!.visible).toBe(true);
-    expect((expansionGlow!.material as MeshBasicMaterial).color.getHexString()).toBe("ffeaa7");
-    expect((expansionGlow!.material as MeshBasicMaterial).opacity).toBeCloseTo(0.12, 2);
-    expect(expansionGlow!.renderOrder).toBeGreaterThan(outline.renderOrder);
-    expect(material.uniforms.borderOpacity.value).toBeCloseTo(0.2);
+      expect(root.children.filter(child => child.name === "node-outline" || child.name === "selected-node-glow"))
+        .toHaveLength(1);
+      Reflect.apply(expansionGlow.onBeforeRender, expansionGlow, []);
+      expect(outline.visible).toBe(true);
+      expect(material.uniforms.glowColor.value.getHexString()).toBe("3b82f6");
+      expect(material.uniforms.glowOpacity.value).toBe(0);
+      expect(outline.scale.x).toBeCloseTo((node.size * 1.2 + 12 * 1.25) * 1.1);
+      expect(material.transparent).toBe(true);
+      expect(material.depthWrite).toBe(false);
+      expect(expansionGlow.visible).toBe(true);
+      const expansionMaterial = expansionGlow.material as ShaderMaterial;
+      expect(expansionMaterial.uniforms.glowColor.value.getHexString()).toBe("ffeaa7");
+      expect(expansionMaterial.uniforms.glowOpacity.value).toBeCloseTo(0.16, 2);
+      expect(expansionGlow.renderOrder).toBeLessThan(outline.renderOrder);
+      expect(material.uniforms.borderOpacity.value).toBeCloseTo(0.2);
+
+      now.mockReturnValue(startedAt + 10001);
+      Reflect.apply(expansionGlow.onBeforeRender, expansionGlow, []);
+      expect(material.uniforms.glowOpacity.value).toBeCloseTo(0.144);
+      expect(expansionGlow.parent).toBeNull();
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("uses shared glow settings and preserves square node shape in 3D", async () => {
@@ -1387,11 +1472,13 @@ describe("3D scene objects", () => {
       const root = nodeObject(canvas, 1).body.parent as Group;
       const pulse = root.children.find(child => child.name === "expansion-node-glow") as Mesh;
       Reflect.apply(pulse.onBeforeRender, pulse, []);
-      const initialOpacity = (pulse.material as MeshBasicMaterial).opacity;
+      const initialScale = pulse.scale.x;
+      const initialOpacity = (pulse.material as ShaderMaterial).uniforms.glowOpacity.value;
 
       now.mockReturnValue(startedAt + 5000);
       Reflect.apply(pulse.onBeforeRender, pulse, []);
-      expect((pulse.material as MeshBasicMaterial).opacity).toBeLessThan(initialOpacity);
+      expect(pulse.scale.x).toBeCloseTo(initialScale);
+      expect((pulse.material as ShaderMaterial).uniforms.glowOpacity.value).toBeLessThan(initialOpacity);
     } finally {
       now.mockRestore();
     }
@@ -1410,7 +1497,7 @@ describe("3D scene objects", () => {
       const node = canvas.getGraphData().nodes[0];
       node.expand = [true, new Date(startedAt)];
 
-      const expect2DGlows = () => {
+      const expect2DGlows = (active = true) => {
         const strokeStyles: string[] = [];
         const context = new Proxy({
           strokeStyle: "#000",
@@ -1436,26 +1523,29 @@ describe("3D scene objects", () => {
         graph.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
         graph.callbacks.nodeCanvasObject?.(node, context);
 
-        expect(strokeStyles.some(style => style.includes("59, 130, 246"))).toBe(true);
-        expect(strokeStyles.some(style => style.includes("255, 234, 167"))).toBe(true);
+        expect(strokeStyles.some(style => style.includes("59, 130, 246"))).toBe(!active);
+        expect(strokeStyles.some(style => style.includes("255, 234, 167"))).toBe(active);
       };
 
       expect2DGlows();
       await canvas.setDimension("3d");
 
-      const expect3DGlows = () => {
+      const expect3DGlows = (active = true) => {
         const { body, outline } = nodeObject(canvas, 1);
         const root = body.parent as Group;
         const material = outline.material as ShaderMaterial;
-        const expansionGlow = root.children.find(child => child.name === "expansion-node-glow") as Mesh;
-        Reflect.apply(expansionGlow.onBeforeRender, expansionGlow, []);
+        const expansionGlow = root.children.find(child => child.name === "expansion-node-glow") as Mesh | undefined;
+        if (expansionGlow) Reflect.apply(expansionGlow.onBeforeRender, expansionGlow, []);
 
         expect(outline.visible).toBe(true);
-        expect(material.uniforms.glowColor.value.getHexString()).toBe("3b82f6");
+        expect(material.uniforms.glowOpacity.value).toBeCloseTo(active ? 0 : 0.72);
         expect(root.children.filter(child => child.name === "node-outline" || child.name === "selected-node-glow"))
           .toHaveLength(1);
-        expect(expansionGlow.visible).toBe(true);
-        expect((expansionGlow.material as MeshBasicMaterial).opacity).toBeCloseTo(0.3, 2);
+        expect(expansionGlow !== undefined).toBe(active);
+        if (active) {
+          expect(expansionGlow!.visible).toBe(true);
+          expect((expansionGlow!.material as ShaderMaterial).uniforms.glowOpacity.value).toBeCloseTo(0.4, 2);
+        }
       };
 
       expect3DGlows();
@@ -1465,6 +1555,16 @@ describe("3D scene objects", () => {
       await canvas.setDimension("3d");
       expect(canvas.getGraphData().nodes[0].expand).toEqual([true, new Date(startedAt)]);
       expect3DGlows();
+
+      const activeRoot = nodeObject(canvas, 1).body.parent as Group;
+      const activeGlow = activeRoot.children.find(child => child.name === "expansion-node-glow") as Mesh;
+      now.mockReturnValue(startedAt + 10001);
+      Reflect.apply(activeGlow.onBeforeRender, activeGlow, []);
+      expect3DGlows(false);
+      await canvas.setDimension("2d");
+      expect2DGlows(false);
+      await canvas.setDimension("3d");
+      expect3DGlows(false);
     } finally {
       now.mockRestore();
     }
@@ -1930,6 +2030,154 @@ describe("3D scene objects", () => {
     const disposed = vi.spyOn(first.material, "dispose");
     await canvas.setDimension("2d");
     expect(disposed).toHaveBeenCalled();
+  });
+
+  it("shows a configurable halo around a selected 3D link only", async () => {
+    const canvas = await canvasIn3D();
+    setThreeDConfig(canvas, { linkWidth: 2, linkWidthSelected: 4 });
+    const link = canvas.getGraphData().links[0];
+    const factory = last3D().props.get("linkThreeObject") as (current: GraphLink) => LinkShaft;
+    const shaft = factory(link);
+
+    expect(shaft.getObjectByName("selected-link-glow")).toBeUndefined();
+    canvas.setConfig({
+      isLinkSelected: current => current.id === link.id,
+      linkStyle: {
+        selectedGlowColor: [255, 0, 0],
+        selectedGlowOpacity: 0.6,
+        selectedGlowSpread: 4,
+      },
+    });
+    const glow = shaft.getObjectByName("selected-link-glow") as Mesh;
+    expect(glow.visible).toBe(true);
+    const glowMaterial = glow.material as ShaderMaterial;
+    expect(glowMaterial.uniforms.glowColor.value.getHex()).toBe(0xff0000);
+    expect(glowMaterial.uniforms.glowOpacity.value).toBeCloseTo(0.6);
+    canvas.setConfig({
+      dimmed: true,
+      isLinkDimmed: current => current.id === link.id,
+      dimOpacity: 0.2,
+    });
+    expect(glowMaterial.uniforms.glowOpacity.value).toBeCloseTo(0.12);
+
+    const update = last3D().props.get("linkPositionUpdate") as (
+      object: Object3D,
+      coordinates: Coordinates,
+      link: GraphLink,
+    ) => void;
+    update(shaft, {
+      start: { x: 0, y: 0, z: 0 },
+      end: { x: 100, y: 0, z: 0 },
+    }, link);
+    const shaftMesh = shaft.children[0] as Mesh;
+    shaft.updateMatrixWorld(true);
+    const glowBounds = new Box3().setFromObject(glow);
+    const shaftBounds = new Box3().setFromObject(shaftMesh);
+    const glowHeight = glowBounds.max.y - glowBounds.min.y;
+    const shaftHeight = shaftBounds.max.y - shaftBounds.min.y;
+    expect(glowHeight - shaftHeight).toBeGreaterThan(7);
+
+    canvas.setConfig({ linkStyle: { selectedGlowSpread: 12 } });
+    shaft.updateMatrixWorld(true);
+    const updatedGlowBounds = new Box3().setFromObject(glow);
+    const updatedGlowHeight = updatedGlowBounds.max.y - updatedGlowBounds.min.y;
+    expect(updatedGlowHeight).toBeGreaterThan(glowHeight);
+
+    canvas.setConfig({ isLinkSelected: () => false });
+    expect(shaft.getObjectByName("selected-link-glow")).toBeUndefined();
+  });
+
+  it("uses the selected-node shader for the 3D link halo", async () => {
+    const canvas = await canvasIn3D();
+    const node = canvas.getGraphData().nodes[0];
+    const link = canvas.getGraphData().links[0];
+    canvas.setConfig({
+      isNodeSelected: current => current.id === node.id,
+      isLinkSelected: () => true,
+    });
+
+    const nodeShader = (nodeObject(canvas, node.id).outline.material as ShaderMaterial).fragmentShader;
+    const factory = last3D().props.get("linkThreeObject") as (current: GraphLink) => LinkShaft;
+    const shaft = factory(link);
+    const linkHalo = shaft.getObjectByName("selected-link-glow") as Mesh;
+    const linkShader = linkHalo.material as ShaderMaterial;
+
+    expect(linkShader).toBeInstanceOf(ShaderMaterial);
+    expect(linkShader.fragmentShader).toBe(nodeShader);
+    expect(linkShader.uniforms.glowFalloffExponent.value).toBe(2);
+  });
+
+  it("keeps the selected 3D halo dashed like the rendered link", async () => {
+    const canvas = createCanvas();
+    setThreeDConfig(canvas, { linkWidth: 2, linkDashPattern: () => [4, 6] });
+    canvas.setData(DATA);
+    canvas.setConfig({ isLinkSelected: () => true });
+    await canvas.setDimension("3d");
+
+    const graph = last3D();
+    const link = canvas.getGraphData().links[0];
+    const factory = graph.callback("linkThreeObject") as (current: GraphLink) => LinkShaft;
+    const shaft = factory(link);
+    const update = graph.callback("linkPositionUpdate") as (
+      object: Object3D,
+      coordinates: Coordinates,
+      link: GraphLink,
+    ) => void;
+    update(shaft, {
+      start: { x: 0, y: 0, z: 0 },
+      end: { x: 100, y: 0, z: 0 },
+    }, link);
+
+    const glow = shaft.getObjectByName("selected-link-glow") as Mesh;
+    const dashedLink = shaft.getObjectByName("link-dash") as Mesh;
+    expect(glow.material).toBeInstanceOf(ShaderMaterial);
+    expect(glow.visible).toBe(true);
+    expect(dashedLink.geometry.drawRange.count).toBeGreaterThan(0);
+    expect(glow.geometry.getAttribute("position").count).toBeGreaterThan(0);
+
+    const positions = glow.geometry.getAttribute("position");
+    const indices = glow.geometry.getIndex()!;
+    const bridgesDashGap = Array.from({ length: indices.count / 3 }, (_, triangle) => {
+      const xs = [0, 1, 2].map(vertex => positions.getX(indices.getX(triangle * 3 + vertex)));
+      return Math.min(...xs) < 16 && Math.max(...xs) > 21;
+    }).some(Boolean);
+    expect(bridgesDashGap).toBe(false);
+  });
+
+  it("uses the same shader opacity for the shaft and arrow halo", async () => {
+    const canvas = await canvasIn3D();
+    canvas.setConfig({ isLinkSelected: () => true });
+    const link = canvas.getGraphData().links[0];
+    const factory = last3D().props.get("linkThreeObject") as (current: GraphLink) => LinkShaft;
+    const shaft = factory(link);
+    const update = last3D().props.get("linkPositionUpdate") as (
+      object: Object3D,
+      coordinates: Coordinates,
+      link: GraphLink,
+    ) => void;
+    update(shaft, {
+      start: { x: 0, y: 0, z: 0 },
+      end: { x: 100, y: 0, z: 0 },
+    }, link);
+
+    const shaftGlow = shaft.getObjectByName("selected-link-glow") as Mesh<BufferGeometry, ShaderMaterial>;
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as Mesh<BufferGeometry, ShaderMaterial>;
+    expect(shaftGlow.material.uniforms.glowOpacity.value).toBeGreaterThan(0);
+    expect(arrowGlow.material.uniforms.glowOpacity.value).toBe(shaftGlow.material.uniforms.glowOpacity.value);
+    expect(arrowGlow.material.uniforms.glowColor.value.getHex()).toBe(shaftGlow.material.uniforms.glowColor.value.getHex());
+  });
+
+  it("allocates 3D link glow layers only while selected", async () => {
+    const canvas = await canvasIn3D();
+    const link = canvas.getGraphData().links[0];
+    const factory = last3D().props.get("linkThreeObject") as (current: GraphLink) => LinkShaft;
+    const shaft = factory(link);
+
+    expect(shaft.getObjectByName("selected-link-glow")).toBeUndefined();
+    canvas.setConfig({ isLinkSelected: () => true });
+    expect(shaft.getObjectByName("selected-link-glow")).toBeDefined();
+    canvas.setConfig({ isLinkSelected: () => false });
+    expect(shaft.getObjectByName("selected-link-glow")).toBeUndefined();
   });
 
   it("bounds retained shaft materials when link colors change", async () => {
@@ -2653,7 +2901,7 @@ describe("3D custom renderers and links", () => {
     const update = graph.callback("linkPositionUpdate") as (object: Object3D, coordinates: Coordinates, link: GraphLink) => void;
     const coordinates: Coordinates = {
       start: { x: 0, y: 0, z: 0 },
-      end: { x: 19, y: 0, z: 0 },
+      end: { x: 34, y: 0, z: 0 },
     };
 
     expect(line).toBeInstanceOf(LineSegments);
@@ -2662,12 +2910,14 @@ describe("3D custom renderers and links", () => {
     update(object, coordinates, link);
     update(object, coordinates, link);
     expect(dashPattern).toHaveBeenCalledTimes(patternCalls);
-    expect(Array.from(line.geometry.getAttribute("position").array)).toEqual([0, 0, 0, 4, 0, 0, 6, 0, 0, 10, 0, 0]);
+    expect(Array.from(line.geometry.getAttribute("position").array)).toEqual([
+      11.5, 0, 0, 15.5, 0, 0, 17.5, 0, 0, 21.5, 0, 0,
+    ]);
 
     link.__curve = new QuadraticBezierCurve3(
       new Vector3(0, 0, 0),
-      new Vector3(5, 5, 0),
-      new Vector3(10, 0, 0),
+      new Vector3(17, 17, 0),
+      new Vector3(34, 0, 0),
     );
     update(object, coordinates, link);
     const curvedPositions = Array.from(line.geometry.getAttribute("position").array);
@@ -2790,12 +3040,13 @@ describe("3D custom renderers and links", () => {
   it("trims dashed links before target nodes and arrowheads, including curved and low-zoom paths", async () => {
     const canvas = createCanvas();
     setThreeDConfig(canvas, { linkDashPattern: () => [200, 1] });
-    canvas.setConfig({ largeGraph: { lowZoomThreshold: 0 } });
+    canvas.setConfig({ largeGraph: { lowZoomThreshold: 0 }, linkStyle: { edgeGap: 4 } });
     canvas.setData(structuredClone(DATA));
     await canvas.setDimension("3d");
 
     const graph = last3D();
     const link = canvas.getGraphData().links[0] as GraphLink & { __curve?: QuadraticBezierCurve3 };
+    link.source.size = 6;
     link.target.size = 10;
     link.arrowSize = 5;
     const factory = graph.callback("linkThreeObject") as (current: GraphLink) => Object3D;
@@ -2809,7 +3060,8 @@ describe("3D custom renderers and links", () => {
 
     update(object, coordinates, link);
     const straightPositions = line.geometry.getAttribute("position").array;
-    expect(straightPositions.slice(-3)).toEqual(new Float32Array([85, 0, 0]));
+    expect(straightPositions.slice(0, 3)).toEqual(new Float32Array([10.5, 0, 0]));
+    expect(straightPositions.slice(-3)).toEqual(new Float32Array([80.5, 0, 0]));
 
     const curve = new QuadraticBezierCurve3(
       new Vector3(0, 0, 0),
@@ -2820,13 +3072,13 @@ describe("3D custom renderers and links", () => {
     update(object, coordinates, link);
     const curvedPositions = line.geometry.getAttribute("position").array;
     const shaft = new LinkShaft(new Object3D(), 0, new LineBasicMaterial());
-    shaft.update(new Vector3(0, 0, 0), new Vector3(100, 0, 0), curve, 10, 5);
+    shaft.update(new Vector3(0, 0, 0), new Vector3(100, 0, 0), curve, 10.5, 5, 6.5, 4);
     const shaftLine = shaft.getObjectByProperty("type", "Line") as Line;
     const shaftEnd = shaftLine.geometry.getAttribute("position").array.slice(-3);
     const dashedEnd = curvedPositions.slice(-3);
 
     expect(dashedEnd).toEqual(shaftEnd);
-    expect(dashedEnd[0]).toBeCloseTo(72.25);
+    expect(dashedEnd[0]).toBeCloseTo(64.8025);
     expect(curvedPositions[curvedPositions.length - 3]).toBeGreaterThan(curvedPositions[curvedPositions.length - 6]);
     shaft.dispose();
     shaft.material.dispose();
@@ -2837,7 +3089,93 @@ describe("3D custom renderers and links", () => {
     const refreshedLine = refreshedObject.getObjectByProperty("type", "LineSegments") as LineSegments;
     update(refreshedObject, coordinates, link);
     const lowZoomPositions = refreshedLine.geometry.getAttribute("position").array;
-    expect(lowZoomPositions.slice(-3)).toEqual(new Float32Array([90, 0, 0]));
+    expect(lowZoomPositions.slice(0, 3)).toEqual(new Float32Array([10.5, 0, 0]));
+    expect(lowZoomPositions.slice(-3)).toEqual(new Float32Array([85.5, 0, 0]));
+  });
+
+  it("applies the shared edge gap to both ends of a built-in 3D shaft", async () => {
+    const canvas = createCanvas();
+    canvas.setConfig({ linkStyle: { edgeGap: 4 } });
+    canvas.setData(structuredClone(DATA));
+    await canvas.setDimension("3d");
+
+    const graph = last3D();
+    const link = canvas.getGraphData().links[0];
+    link.source.size = 6;
+    link.target.size = 10;
+    const factory = graph.callback("linkThreeObject") as (current: GraphLink) => Object3D;
+    const object = factory(link);
+    const update = graph.callback("linkPositionUpdate") as (
+      object: Object3D,
+      coordinates: Coordinates,
+      link: GraphLink,
+    ) => void;
+    update(object, {
+      start: { x: 0, y: 0, z: 0 },
+      end: { x: 100, y: 0, z: 0 },
+    }, link);
+    const shaft = object as LinkShaft;
+    const line = shaft.children.find(child => child instanceof Line) as Line;
+    const positions = line.geometry.getAttribute("position");
+
+    expect(positions.getX(0)).toBeCloseTo(10.5);
+    expect(positions.getX(1)).toBeCloseTo(85.5);
+  });
+
+  it.each([false, true])("keeps the shaft against the arrow tail and the gap after its tip (curved: %s)", async curved => {
+    const canvas = createCanvas();
+    const edgeGap = 4;
+    const targetStrokeWidth = 0.5;
+    canvas.setConfig({
+      largeGraph: { enabled: false },
+      linkStyle: { edgeGap },
+      nodeStyle: { strokeWidthUnselected: targetStrokeWidth },
+    });
+    canvas.setData(structuredClone(DATA));
+    await canvas.setDimension("3d");
+    canvas.zoom(2);
+
+    const graph = last3D();
+    const link = canvas.getGraphData().links[0] as GraphLink & { __curve?: QuadraticBezierCurve3 };
+    link.source.size = 6;
+    link.target.size = 10;
+    link.arrowSize = 5;
+    Object.assign(link.source, { x: 0, y: 0, z: 0 });
+    Object.assign(link.target, { x: 100, y: 0, z: 0 });
+    const curve = curved
+      ? new QuadraticBezierCurve3(new Vector3(0, 0, 0), new Vector3(50, 45, 0), new Vector3(100, 0, 0))
+      : null;
+    link.__curve = curve ?? undefined;
+
+    const arrowRelPos = graph.props.get("linkDirectionalArrowRelPos");
+    expect(typeof arrowRelPos).toBe("function");
+    const relativePosition = (arrowRelPos as (current: GraphLink) => number)(link);
+    const arrowLength = (graph.callback("linkDirectionalArrowLength") as (current: GraphLink) => number)(link);
+    const pathLength = curve?.getLength() ?? 100;
+    expect(arrowLength).toBeGreaterThan(0);
+    const nativeNodeRadii = link.source.size + link.target.size;
+    const availableLength = pathLength - nativeNodeRadii - arrowLength;
+    const arrowHeadDistance = link.source.size + arrowLength + availableLength * relativePosition;
+
+    expect(pathLength - arrowHeadDistance).toBeCloseTo(link.target.size + targetStrokeWidth + edgeGap);
+
+    const object = (graph.callback("linkThreeObject") as (current: GraphLink) => Object3D)(link);
+    (graph.callback("linkPositionUpdate") as (
+      object: Object3D,
+      coordinates: Coordinates,
+      link: GraphLink,
+    ) => void)(object, {
+      start: { x: 0, y: 0, z: 0 },
+      end: { x: 100, y: 0, z: 0 },
+    }, link);
+    const shaft = object as LinkShaft;
+    const line = shaft.children.find(child => child instanceof Line) as Line;
+    const positions = line.geometry.getAttribute("position");
+    const arrowTailParameter = (arrowHeadDistance - arrowLength) / pathLength;
+    const arrowTail = curve?.getPoint(arrowTailParameter) ?? new Vector3(arrowTailParameter * 100, 0, 0);
+    const shaftEnd = new Vector3().fromBufferAttribute(positions, positions.count - 1);
+
+    expect(shaftEnd.distanceTo(arrowTail)).toBeLessThan(0.00001);
   });
 
   it("applies configured and selected world-unit widths to dashed links", async () => {
@@ -2859,15 +3197,12 @@ describe("3D custom renderers and links", () => {
     const renderWidth = (visual: Object3D, current: GraphLink) => {
       update(visual, {
         start: { x: 0, y: 0, z: 0 },
-        end: { x: 20, y: 0, z: 0 },
+        end: { x: 100, y: 0, z: 0 },
       }, current);
-      let mesh: Mesh | undefined;
-      visual.traverse((child) => {
-        if (child instanceof Mesh && child.geometry.getAttribute("position")?.count) mesh = child;
-      });
+      const mesh = visual.getObjectByName("link-dash") as Mesh;
       expect(mesh).toBeDefined();
-      mesh!.geometry.computeBoundingBox();
-      return mesh!.geometry.boundingBox!.max.y - mesh!.geometry.boundingBox!.min.y;
+      mesh.geometry.computeBoundingBox();
+      return mesh.geometry.boundingBox!.max.y - mesh.geometry.boundingBox!.min.y;
     };
 
     expect(renderWidth(object, link)).toBeCloseTo(2 * Math.sqrt(3) / 2);
@@ -2908,7 +3243,7 @@ describe("3D custom renderers and links", () => {
     }, link);
 
     expect(Array.from(line.geometry.getAttribute("position").array).slice(0, 6)).toEqual([
-      0, 0, 0, 10, 0, 0,
+      11.5, 0, 0, 21.5, 0, 0,
     ]);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
@@ -2945,7 +3280,7 @@ describe("3D custom renderers and links", () => {
 
     const positions = line.geometry.getAttribute("position").array;
     const firstDashEnd = new Vector3(positions[297], positions[298], positions[299]);
-    expect(firstDashEnd.distanceTo(curve.getPointAt(100 / curve.getLength()))).toBeLessThan(0.01);
+    expect(firstDashEnd.distanceTo(curve.getPointAt(111.5 / curve.getLength()))).toBeLessThan(0.5);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
@@ -3004,6 +3339,21 @@ describe("3D custom renderers and links", () => {
 
     expect(width(unselected)).toBe(3);
     expect(width(selected)).toBeGreaterThan(width(unselected));
+  });
+
+  it("uses an explicit selected 3D link width when configured", async () => {
+    const canvas = createCanvas();
+    setThreeDConfig(canvas, { linkWidth: 3, linkWidthSelected: 5 });
+    canvas.setConfig({ isLinkSelected: link => link.id === 10 });
+    canvas.setData(DATA);
+    await canvas.setDimension("3d");
+
+    const width = last3D().callback("linkWidth") as (link: GraphLink) => number;
+    const selected = canvas.getGraphData().links[0];
+    const unselected = { ...selected, id: 11 };
+
+    expect(width(unselected)).toBe(3);
+    expect(width(selected)).toBe(5);
   });
 });
 

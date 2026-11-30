@@ -144,6 +144,15 @@ function rejectFlatTwoDConfig(config: Partial<CanvasConfig>) {
 /** Selected links are drawn this many times wider, with a proportionally larger arrowhead. */
 const LINK_SELECTED_SCALE = 2;
 
+type LinkArrow = {
+  tipX: number;
+  tipY: number;
+  nx: number;
+  ny: number;
+  arrowLen: number;
+  arrowHalfWidth: number;
+};
+
 // ─── Default Sub-Configs ───────────────────────────────────────────────────────
 
 const DEFAULT_NODE_STYLE: Required<NodeStyleConfig & TwoDNodeStyleConfig> = {
@@ -2390,6 +2399,47 @@ class FalkorDBCanvas extends HTMLElement {
     ctx.strokeStyle = originalStrokeStyle;
   }
 
+  private traceLinkArrow(ctx: CanvasRenderingContext2D, arrow: LinkArrow) {
+    const { tipX, tipY, nx, ny, arrowLen, arrowHalfWidth } = arrow;
+    ctx.beginPath();
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(tipX - nx * arrowLen + ny * arrowHalfWidth, tipY - ny * arrowLen - nx * arrowHalfWidth);
+    ctx.lineTo(
+      tipX - nx * arrowLen * (1 - this.config.linkStyle.arrowNotchRatio),
+      tipY - ny * arrowLen * (1 - this.config.linkStyle.arrowNotchRatio),
+    );
+    ctx.lineTo(tipX - nx * arrowLen - ny * arrowHalfWidth, tipY - ny * arrowLen + nx * arrowHalfWidth);
+    ctx.closePath();
+  }
+
+  private strokeSelectedLinkArrowGlow(
+    ctx: CanvasRenderingContext2D,
+    arrow: LinkArrow,
+    globalScale: number,
+    isSelected: boolean,
+  ) {
+    const { selectedGlowColor, selectedGlowOpacity, selectedGlowSpread } = this.config.linkStyle;
+    if (!isSelected || selectedGlowOpacity <= 0 || selectedGlowSpread <= 0) return;
+
+    const originalLineWidth = ctx.lineWidth;
+    const originalStrokeStyle = ctx.strokeStyle;
+    ctx.save();
+    const [red, green, blue] = selectedGlowColor;
+    const steps = Math.max(1, Math.ceil(selectedGlowSpread * 2));
+    for (let step = steps; step >= 1; step--) {
+      const progress = step / steps;
+      const spread = progress * selectedGlowSpread;
+      const alpha = selectedGlowOpacity * (1 - progress) ** 2;
+      ctx.strokeStyle = `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+      ctx.lineWidth = (2 * spread) / globalScale;
+      this.traceLinkArrow(ctx, arrow);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.lineWidth = originalLineWidth;
+    ctx.strokeStyle = originalStrokeStyle;
+  }
+
   private drawLink(link: GraphLink, ctx: CanvasRenderingContext2D, globalScale: number) {
     const start = link.source;
     const end = link.target;
@@ -2438,7 +2488,7 @@ class FalkorDBCanvas extends HTMLElement {
     // Deferred arrowhead — drawn after the label so it is never covered by
     // the label background rect (which happens for short links where the
     // bezier midpoint and the arrow tip are at almost the same position).
-    let pendingArrow: { tipX: number; tipY: number; nx: number; ny: number; arrowLen: number; arrowHalfWidth: number } | null = null;
+    let pendingArrow: LinkArrow | null = null;
 
     if (start.id === end.id) {
       const nodeSize = start.size;
@@ -2692,13 +2742,9 @@ class FalkorDBCanvas extends HTMLElement {
 
     // Draw arrowhead last so it always appears on top of the label background.
     if (pendingArrow) {
-      const { tipX, tipY, nx, ny, arrowLen: aLen, arrowHalfWidth: aHW } = pendingArrow;
+      this.strokeSelectedLinkArrowGlow(ctx, pendingArrow, globalScale, isLinkSelected);
       ctx.fillStyle = link.color;
-      ctx.beginPath();
-      ctx.moveTo(tipX, tipY);
-      ctx.lineTo(tipX - nx * aLen + ny * aHW, tipY - ny * aLen - nx * aHW);
-      ctx.lineTo(tipX - nx * aLen * (1 - this.config.linkStyle.arrowNotchRatio), tipY - ny * aLen * (1 - this.config.linkStyle.arrowNotchRatio));
-      ctx.lineTo(tipX - nx * aLen - ny * aHW, tipY - ny * aLen + nx * aHW);
+      this.traceLinkArrow(ctx, pendingArrow);
       ctx.fill();
     }
 

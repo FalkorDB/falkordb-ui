@@ -277,6 +277,76 @@ describe("node rendering", () => {
     expect(ctx.fillText).not.toHaveBeenCalled();
   });
 
+  it("keeps outside caption size at its default when inside-caption size is configured", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      captionsKeys: [["name", true]],
+      largeGraph: { enabled: false },
+      twoD: { nodeStyle: { captionPosition: "above", fontSize: 12 } },
+    });
+    canvas.setData({
+      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: { name: "A" } }],
+      links: [],
+    });
+    const node = canvas.getGraphData().nodes[0];
+    node.x = 0;
+    node.y = 0;
+
+    const ctx = createCtxSpy();
+    getLastInstance().callbacks.nodeCanvasObject!(node, ctx);
+
+    expect(ctx.font).toContain("6px");
+  });
+
+  it("uses the shared caption font size for outside captions", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      captionsKeys: [["name", true]],
+      largeGraph: { enabled: false },
+      nodeStyle: { captionFontSize: 9 },
+      twoD: { nodeStyle: { captionPosition: "above" } },
+    });
+    canvas.setData({
+      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: { name: "A" } }],
+      links: [],
+    });
+    const node = canvas.getGraphData().nodes[0];
+    node.x = 0;
+    node.y = 0;
+
+    const ctx = createCtxSpy();
+    getLastInstance().callbacks.nodeCanvasObject!(node, ctx);
+
+    expect(ctx.font).toContain("9px");
+  });
+
+  it("keeps inside caption fitting independent of the shared outside caption size", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      captionsKeys: [["name", true]],
+      largeGraph: { enabled: false },
+      nodeStyle: { captionFontSize: 12 },
+      twoD: { nodeStyle: { captionPosition: "inside" } },
+    });
+    canvas.setData({
+      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", size: 10, data: { name: "A" } }],
+      links: [],
+    });
+    const node = canvas.getGraphData().nodes[0];
+    node.x = 0;
+    node.y = 0;
+
+    const ctx = createCtxSpy();
+    getLastInstance().callbacks.nodeCanvasObject!(node, ctx);
+
+    expect(ctx.fillText).toHaveBeenCalled();
+    expect(ctx.font).not.toContain("12px");
+  });
+
   it("caches a fixed-size caption that cannot fit and retries when its font changes", () => {
     let selected = false;
     const canvas = createCanvas();
@@ -529,7 +599,7 @@ describe("node rendering", () => {
     ["below", 12, 38.5, "center", "top"],
     ["left", -1.5, 25, "right", "middle"],
     ["right", 25.5, 25, "left", "middle"],
-  ] as const)("places a 2D caption %s the node with the configured gap and size", (side, x, y, align, baseline) => {
+  ] as const)("places a 2D caption %s the node with the configured gap and default size", (side, x, y, align, baseline) => {
     const canvas = createCanvas();
     canvas.setConfig({
       captionsKeys: [["name", true]],
@@ -550,12 +620,12 @@ describe("node rendering", () => {
     expect(ctx.fillText).toHaveBeenCalledExactlyOnceWith("Alice", x, y);
     expect(ctx.textAlign).toBe(align);
     expect(ctx.textBaseline).toBe(baseline);
-    expect(ctx.font).toBe("400 5px SofiaSans");
+    expect(ctx.font).toBe("400 6px SofiaSans");
 
     canvas.setConfig({ twoD: { nodeStyle: { captionGap: 0, fontSize: 3 } } });
     const updated = createCtxSpy();
     getLastInstance().callbacks.nodeCanvasObject!(node, updated);
-    expect(updated.font).toBe("400 3px SofiaSans");
+    expect(updated.font).toBe("400 6px SofiaSans");
     const [updatedX, updatedY] = updated.fillText.mock.calls[0].slice(1);
     expect(Math.abs(updatedX - 12) + Math.abs(updatedY - 25)).toBe(10.5);
   });
@@ -589,6 +659,57 @@ describe("node rendering", () => {
 
     // Glow renders extra arc calls (outer glow circle)
     expect(ctx.arc.mock.calls.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("uses the configured spread scale for 2D expansion pulses", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      nodeStyle: { glowSpread: 12, expansionGlowSpreadScale: 0.8 },
+    });
+    canvas.setData({
+      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: {} }],
+      links: [],
+    });
+
+    const instance = getLastInstance();
+    const node = canvas.getGraphData().nodes[0];
+    node.size = 20;
+    node.x = 0;
+    node.y = 0;
+    node.expand = [true, new Date()];
+    instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
+
+    const ctx = createCtxSpy();
+    instance.callbacks.nodeCanvasObject!(node, ctx);
+
+    const nodeRadius = node.size + 0.25;
+    const selectedRadius = (node.size * 1.2 + 12 * 1.25) * 1.1;
+    expect(Math.max(...ctx.arc.mock.calls.map(call => call[2])))
+      .toBeCloseTo(nodeRadius + (selectedRadius - nodeRadius) * 0.8);
+  });
+
+  it("adds 2D opacity rings as the effective glow spread grows", () => {
+    const canvas = createCanvas();
+    canvas.setData({
+      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: {} }],
+      links: [],
+    });
+
+    const instance = getLastInstance();
+    const node = canvas.getGraphData().nodes[0];
+    node.expand = [true, new Date()];
+    instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
+
+    const countPulseRings = (glowSpread: number) => {
+      canvas.setConfig({ nodeStyle: { glowSpread } });
+      const ctx = createCtxSpy();
+      const styles = trackStrokeStyles(ctx);
+      instance.callbacks.nodeCanvasObject!(node, ctx);
+      return styles.filter(style => style.startsWith("rgba(255, 234, 167")).length;
+    };
+
+    expect(countPulseRings(12)).toBe(16);
+    expect(countPulseRings(24)).toBeGreaterThan(16);
   });
 
   it("draws a persistent blue halo only for selected nodes", () => {
@@ -629,25 +750,40 @@ describe("node rendering", () => {
       .toBeGreaterThan(0.4);
   });
 
-  it("overlays the yellow expansion pulse on a selected node's blue halo", () => {
-    const canvas = createCanvas();
-    canvas.setConfig({ isNodeSelected: () => true });
-    canvas.setData({
-      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: {} }],
-      links: [],
-    });
+  it("hides the selected halo during the expansion pulse and restores it afterward", () => {
+    const startedAt = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(startedAt);
+    try {
+      const canvas = createCanvas();
+      canvas.setConfig({ isNodeSelected: () => true });
+      canvas.setData({
+        nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: {} }],
+        links: [],
+      });
 
-    const instance = getLastInstance();
-    const node = canvas.getGraphData().nodes[0];
-    node.expand = [true, new Date()];
-    instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
+      const instance = getLastInstance();
+      const node = canvas.getGraphData().nodes[0];
+      node.expand = [true, new Date(startedAt)];
+      instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
 
-    const ctx = createCtxSpy();
-    const styles = trackStrokeStyles(ctx);
-    instance.callbacks.nodeCanvasObject!(node, ctx);
+      const drawStyles = () => {
+        const ctx = createCtxSpy();
+        const styles = trackStrokeStyles(ctx);
+        instance.callbacks.nodeCanvasObject!(node, ctx);
+        return styles;
+      };
 
-    expect(styles.some((style) => style.includes("59, 130, 246"))).toBe(true);
-    expect(styles.some((style) => style.includes("255, 234, 167"))).toBe(true);
+      const activeStyles = drawStyles();
+      expect(activeStyles.some((style) => style.includes("59, 130, 246"))).toBe(false);
+      expect(activeStyles.some((style) => style.includes("255, 234, 167"))).toBe(true);
+
+      now.mockReturnValue(startedAt + 10001);
+      const expiredStyles = drawStyles();
+      expect(expiredStyles.some((style) => style.includes("59, 130, 246"))).toBe(true);
+      expect(expiredStyles.some((style) => style.includes("255, 234, 167"))).toBe(false);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("fades the expansion pulse over its configured duration", () => {
@@ -681,12 +817,35 @@ describe("node rendering", () => {
     }
   });
 
+  it("requests intermediate redraws while a built-in expansion pulse is active", () => {
+    vi.useFakeTimers();
+    try {
+      const canvas = createCanvas();
+      canvas.setData({
+        nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: {} }],
+        links: [],
+      });
+
+      const instance = getLastInstance();
+      const node = canvas.getGraphData().nodes[0];
+      node.expand = [true, new Date(Date.now())];
+      const autoPauseRedraw = vi.spyOn(instance, "autoPauseRedraw");
+
+      instance.callbacks.nodeCanvasObject!(node, createCtxSpy());
+      vi.advanceTimersByTime(100);
+
+      expect(autoPauseRedraw).toHaveBeenCalledWith(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("applies stroke to selected nodes", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       width: 800,
       height: 600,
-      twoD: { nodeStyle: { strokeWidthSelected: 1.5 } },
+      nodeStyle: { strokeWidthSelected: 1.5 },
       isNodeSelected: () => true,
     });
     canvas.setData({
@@ -736,20 +895,20 @@ describe("node rendering", () => {
     expect(ctx.arc).not.toHaveBeenCalled();
   });
 
-  it("keeps a selected glow visible when the node body is just outside the culling bounds", () => {
+  it("keeps the full selected halo visible when the node body is outside the culling bounds", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       width: 800,
       height: 600,
       isNodeSelected: () => true,
-      nodeStyle: { glowSpread: 30 },
+      nodeStyle: { glowSpread: 12 },
       largeGraph: { lowZoomThreshold: 0, skipLabelsAtLowZoom: false },
       twoD: {
         nodeStyle: { captionPosition: "inside" },
       },
     });
     canvas.setData({
-      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", size: 10, data: {} }],
+      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", size: 20, data: {} }],
       links: [],
     });
 
@@ -761,7 +920,7 @@ describe("node rendering", () => {
     const ctx = createCtxSpy();
     instance.callbacks.nodeCanvasObject!(node, ctx);
 
-    expect(ctx.arc).toHaveBeenCalled();
+    expect(Math.max(...ctx.arc.mock.calls.map((call) => call[2]))).toBeCloseTo(42.9);
   });
 
   it("resolves caption from captionsKeys with fuzzy match", () => {
@@ -1291,12 +1450,96 @@ describe("link rendering", () => {
     expect(selectedCtx.lineWidth).toBe(6);
   });
 
+  it("draws the selected link halo only while the link is selected", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({ width: 800, height: 600, largeGraph: { enabled: false } });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0f0", data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#888", width: 3, data: {} },
+      ],
+    });
+
+    const instance = getLastInstance();
+    const link = canvas.getGraphData().links[0];
+    link.source.x = -50;
+    link.source.y = 0;
+    link.target.x = 50;
+    link.target.y = 0;
+    instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
+
+    const unselectedCtx = createCtxSpy();
+    const unselectedStyles = trackStrokeStyles(unselectedCtx);
+    instance.callbacks.linkCanvasObject!(link, unselectedCtx, 1);
+    expect(unselectedStyles.some(style => style.startsWith("rgba(59, 130, 246,"))).toBe(false);
+
+    canvas.setConfig({ isLinkSelected: () => true });
+    const selectedCtx = createCtxSpy();
+    const selectedStyles = trackStrokeStyles(selectedCtx);
+    instance.callbacks.linkCanvasObject!(link, selectedCtx, 1);
+    expect(selectedStyles.some(style => style.startsWith("rgba(59, 130, 246,"))).toBe(true);
+    expect(selectedCtx.stroke.mock.calls.length).toBeGreaterThan(unselectedCtx.stroke.mock.calls.length + 12);
+  });
+
+  it("uses configured 2D link widths while preserving per-link unselected widths", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      twoD: { linkStyle: { widthUnselected: 2, widthSelected: 4 } },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0f0", data: {} },
+        { id: 3, labels: ["C"], visible: true, color: "#00f", data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "DEFAULT", source: 1, target: 2, visible: true, color: "#888", data: {} },
+        { id: 2, relationship: "CUSTOM", source: 1, target: 3, visible: true, color: "#888", width: 5, data: {} },
+      ],
+    });
+
+    const instance = getLastInstance();
+    const links = canvas.getGraphData().links;
+    links.forEach((link) => {
+      link.source.x = -50;
+      link.source.y = 0;
+      link.target.x = 50;
+      link.target.y = 0;
+    });
+    instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
+
+    const defaultCtx = createCtxSpy();
+    instance.callbacks.linkCanvasObject!(links[0], defaultCtx, 1);
+    const customCtx = createCtxSpy();
+    instance.callbacks.linkCanvasObject!(links[1], customCtx, 1);
+    expect(defaultCtx.lineWidth).toBe(2);
+    expect(customCtx.lineWidth).toBe(5);
+
+    canvas.setConfig({ isLinkSelected: () => true });
+    const selectedDefaultCtx = createCtxSpy();
+    instance.callbacks.linkCanvasObject!(links[0], selectedDefaultCtx, 1);
+    const selectedCustomCtx = createCtxSpy();
+    instance.callbacks.linkCanvasObject!(links[1], selectedCustomCtx, 1);
+    expect(selectedDefaultCtx.lineWidth).toBe(4);
+    expect(selectedCustomCtx.lineWidth).toBe(4);
+  });
+
   it("clips a diagonal link at the square outline of its target", () => {
     // A square reaches out to radius × √2 towards its corners, so a link
     // arriving diagonally has to stop that much further from the centre.
-    const drawDiagonalLink = (shape?: "square") => {
+    const drawDiagonalLink = (shape?: "square", edgeGap = 2, strokeWidthUnselected = 0.5) => {
       const canvas = createCanvas();
-      canvas.setConfig({ width: 800, height: 600 });
+      canvas.setConfig({
+        width: 800,
+        height: 600,
+        linkStyle: { edgeGap },
+        nodeStyle: { strokeWidthUnselected },
+      });
       canvas.setData({
         nodes: [
           { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },
@@ -1318,13 +1561,21 @@ describe("link rendering", () => {
       instance.callbacks.linkCanvasObject!(link, ctx, 1);
 
       const [, , endX, endY] = ctx.quadraticCurveTo.mock.calls.at(-1)!;
-      return Math.hypot(endX - link.target.x!, endY - link.target.y!);
+      const [startX, startY] = ctx.moveTo.mock.calls[0]!;
+      return {
+        target: Math.hypot(endX - link.target.x!, endY - link.target.y!),
+        source: Math.hypot(startX - link.source.x!, startY - link.source.y!),
+      };
     };
 
     const circleGap = drawDiagonalLink();
     const squareGap = drawDiagonalLink("square");
+    const largerCircleGap = drawDiagonalLink(undefined, 12);
+    const largerStroke = drawDiagonalLink(undefined, 2, 4);
 
-    expect(squareGap / circleGap).toBeCloseTo(Math.SQRT2, 2);
+    expect(squareGap.target / circleGap.target).toBeCloseTo(Math.SQRT2, 2);
+    expect(largerCircleGap.target).toBeGreaterThan(circleGap.target);
+    expect(largerStroke.source).toBeGreaterThan(circleGap.source);
   });
 
   it("clips a self-loop at the square outline of its node", () => {

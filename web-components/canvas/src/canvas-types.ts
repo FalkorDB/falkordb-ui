@@ -65,11 +65,11 @@ export interface LinkStyleConfig {
   fontWeightSelected?: number;
   /** Gap between link endpoints and visible node borders, in graph/world units. Default: 2 */
   edgeGap?: number;
-  /** Persistent selected-link halo color as [r, g, b]. Default: [59, 130, 246] (blue) */
+  /** Persistent selected-link and arrowhead halo color as [r, g, b]. Default: [59, 130, 246] (blue) */
   selectedGlowColor?: [number, number, number];
-  /** Persistent selected-link halo opacity (0–1). Default: 0.72 */
+  /** Persistent selected-link and arrowhead halo opacity (0–1). Default: 0.72 */
   selectedGlowOpacity?: number;
-  /** Persistent selected-link halo spread in 2D pixels / 3D world units. Default: 6 */
+  /** Selected-link and arrowhead halo spread in 2D pixels / 3D world units. Default: 6 */
   selectedGlowSpread?: number;
 }
 

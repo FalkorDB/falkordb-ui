@@ -16,6 +16,16 @@ describe("3D edge shaft", () => {
     expect(Math.min(...xs)).toBeCloseTo(0);
   });
 
+  it("trims both endpoints by node radius and shared edge gap", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 0, new THREE.LineBasicMaterial());
+    shaft.update(start, end, null, 10, 20, 6, 4);
+    const body = shaft.children[0] as THREE.Line;
+    const positions = body.geometry.getAttribute("position");
+
+    expect(positions.getX(0)).toBeCloseTo(10);
+    expect(positions.getX(1)).toBeCloseTo(166);
+  });
+
   it.each([
     new THREE.QuadraticBezierCurve3(start, new THREE.Vector3(100, 150, 30), end),
     new THREE.CubicBezierCurve3(start, new THREE.Vector3(100, 100, 0), new THREE.Vector3(-100, 100, 0), start),
@@ -40,6 +50,48 @@ describe("3D edge shaft", () => {
     expect(positions.getX(1)).toBe(190);
     shaft.update(start, end, null, 10, 40);
     expect(positions.getX(1)).toBe(150);
+  });
+
+  it("extends the halo from the source edge over the arrow to the target edge", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20, 6, 4);
+
+    const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
+    shaft.updateMatrixWorld(true);
+    const shaftBounds = new THREE.Box3().setFromObject(shaftGlow);
+    const arrowBounds = new THREE.Box3().setFromObject(arrowGlow);
+
+    expect(shaftBounds.min.x).toBeCloseTo(10);
+    expect(shaftBounds.max.x).toBeCloseTo(166);
+    expect(arrowBounds.min.x).toBeLessThan(166);
+    expect(arrowBounds.max.x).toBeCloseTo(186);
+  });
+
+  it("updates arrow halo orientation when a curved link tangent changes", () => {
+    const curve = new THREE.QuadraticBezierCurve3(start, new THREE.Vector3(100, 100, 0), end);
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, curve, 10, 20);
+
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
+    const initialRotation = arrowGlow.quaternion.clone();
+    curve.v1.y -= 80;
+    curve.updateArcLengths();
+    shaft.update(start, end, curve, 10, 20);
+
+    expect(arrowGlow.quaternion.equals(initialRotation)).toBe(false);
+  });
+
+  it("omits the arrow halo when native arrows are disabled", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 0);
+
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
+    expect(arrowGlow.visible).toBe(false);
+    expect(arrowGlow.geometry.getAttribute("position")).toBeUndefined();
   });
 
   it("hides degenerate/overlapping shafts without invalid vertices", () => {
@@ -85,5 +137,34 @@ describe("3D edge shaft", () => {
     shaft.dispose();
     shaft.dispose();
     expect(retired).toHaveBeenCalledOnce();
+  });
+
+  it("reuses glow geometry across unchanged updates and releases it on disposal", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 3, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20);
+    const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
+    const shaftGeometry = shaftGlow.geometry;
+    const arrowGeometry = arrowGlow.geometry;
+    const shaftGeometryDispose = vi.spyOn(shaftGeometry, "dispose");
+    const arrowGeometryDispose = vi.spyOn(arrowGeometry, "dispose");
+    const shaftMaterialDispose = vi.spyOn(shaftGlow.material, "dispose");
+    const arrowMaterialDispose = vi.spyOn(arrowGlow.material, "dispose");
+
+    for (let i = 0; i < 20; i++) shaft.update(start, end, null, 10, 20);
+    expect(shaftGlow.geometry).toBe(shaftGeometry);
+    expect(arrowGlow.geometry).toBe(arrowGeometry);
+    expect(shaftGeometryDispose).not.toHaveBeenCalled();
+    expect(arrowGeometryDispose).not.toHaveBeenCalled();
+
+    shaft.dispose();
+    shaft.dispose();
+    expect(shaftGeometryDispose).toHaveBeenCalledOnce();
+    expect(arrowGeometryDispose).toHaveBeenCalledOnce();
+    expect(shaftMaterialDispose).toHaveBeenCalledOnce();
+    expect(arrowMaterialDispose).toHaveBeenCalledOnce();
+    expect(shaftGlow.parent).toBeNull();
+    expect(arrowGlow.parent).toBeNull();
   });
 });

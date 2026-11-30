@@ -244,9 +244,9 @@ and returns after the pulse expires; the node's selected border remains visible.
 | `fontWeightUnselected` | `400` | Font weight when not selected |
 | `fontWeightSelected` | `700` | Font weight when selected |
 | `edgeGap` | `2` | Shared gap between link endpoints and node borders, in graph/world units |
-| `selectedGlowColor` | `[59, 130, 246]` | Persistent selected/hovered link halo color as `[r, g, b]` |
-| `selectedGlowOpacity` | `0.72` | Persistent selected/hovered link halo opacity (0–1) |
-| `selectedGlowSpread` | `6` | Selected/hovered link halo spread (2D pixels / 3D world units) |
+| `selectedGlowColor` | `[59, 130, 246]` | Persistent selected/hovered link and arrowhead halo color as `[r, g, b]` |
+| `selectedGlowOpacity` | `0.72` | Persistent selected/hovered link and arrowhead halo opacity (0–1) |
+| `selectedGlowSpread` | `6` | Selected/hovered link and arrowhead halo spread (2D pixels / 3D world units) |
 | `twoD.linkStyle.arrowWidthRatio` | `1.6` | 2D arrow width-to-height ratio |
 | `twoD.linkStyle.arrowNotchRatio` | `0.2` | 2D arrow notch depth ratio |
 | `twoD.linkStyle.selfLoopCurveFactor` | `11.67` | 2D self-loop curve factor |
@@ -255,9 +255,9 @@ and returns after the pulse expires; the node's selected border remains visible.
 | `twoD.linkStyle.widthUnselected` | `1` | Fallback 2D link width in screen pixels when a link has no per-link `width` |
 | `twoD.linkStyle.widthSelected` | unset | Optional selected 2D link width in screen pixels; unset retains selected-width scaling |
 
-The selected-link halo appears whenever `isLinkSelected` returns `true`; an
-application can use the same predicate for both selection and hover. Dashed
-links retain their dash pattern through the halo.
+The selected-link and arrowhead halo appears whenever `isLinkSelected` returns
+`true`; an application can use the same predicate for both selection and
+hover. Dashed links retain their dash pattern through the halo.
 
 #### `simulation` — Force Simulation Tuning
 
