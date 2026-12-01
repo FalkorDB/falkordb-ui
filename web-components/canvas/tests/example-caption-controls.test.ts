@@ -3,6 +3,17 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 describe("example caption controls", () => {
+  it("exposes and applies the shared caption font size", () => {
+    const html = readFileSync(resolve("examples/falkordb-canvas.example.html"), "utf8");
+    const example = new DOMParser().parseFromString(html, "text/html");
+    const captionFontSize = example.querySelector<HTMLInputElement>("#ns-captionFontSize");
+    const scripts = [...example.querySelectorAll("script")].map(script => script.textContent).join("\n");
+
+    expect(captionFontSize).not.toBeNull();
+    expect(captionFontSize?.value).toBe("6");
+    expect(scripts).toContain("captionFontSize: captionFontSize.valueAsNumber");
+  });
+
   it("enables outside captions above nodes by default", () => {
     const html = readFileSync(resolve("examples/falkordb-canvas.example.html"), "utf8");
     const example = new DOMParser().parseFromString(html, "text/html");

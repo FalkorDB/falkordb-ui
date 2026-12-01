@@ -526,30 +526,40 @@
           </div>
           <div class="field-row">
             <div class="field">
-              <label for="ns-glowColor">Expansion Glow</label>
-              <input type="color" id="ns-glowColor" value="#ffeaa7">
+              <label for="ns-expansionGlowColor">Expansion Glow</label>
+              <input type="color" id="ns-expansionGlowColor" value="#ffeaa7">
             </div>
             <div class="field">
-              <label for="ns-selectedGlowColor">Selected Halo</label>
+              <label for="ns-selectedGlowColor">Selected Glow</label>
               <input type="color" id="ns-selectedGlowColor" value="#3b82f6">
             </div>
           </div>
           <div class="field-row">
             <div class="field">
-              <label for="ns-glowSpread">Glow Spread</label>
-              <input type="number" id="ns-glowSpread" value="12" min="0" max="40" step="2">
+              <label for="ns-selectedGlowOpacity">Glow Opacity</label>
+              <input type="number" id="ns-selectedGlowOpacity" value="0.8" min="0" max="1" step="0.1">
             </div>
+            <div class="field">
+              <label for="ns-selectedGlowSpread">Glow Spread</label>
+              <input type="number" id="ns-selectedGlowSpread" value="12" min="0" max="40" step="1">
+            </div>
+            <div class="field">
+              <label for="ns-expansionGlowOpacity">Expansion Opacity</label>
+              <input type="number" id="ns-expansionGlowOpacity" value="0.9" min="0" max="1" step="0.1">
+            </div>
+            <div class="field">
+              <label for="ns-expansionGlowSpread">Expansion Spread</label>
+              <input type="number" id="ns-expansionGlowSpread" value="10" min="0" max="40" step="1">
+            </div>
+          </div>
+          <div class="field-row">
             <div class="field">
               <label for="ns-expansionGlowSpreadScale">Expansion Spread (%)</label>
               <input type="number" id="ns-expansionGlowSpreadScale" value="90" min="0" max="100" step="5">
             </div>
             <div class="field">
-              <label for="ns-glowDuration">Glow Duration</label>
-              <input type="number" id="ns-glowDuration" value="10000" min="0" max="30000" step="1000">
-            </div>
-            <div class="field">
-              <label for="ns-glowMaxOpacity">Glow Opacity</label>
-              <input type="number" id="ns-glowMaxOpacity" value="0.8" min="0" max="1" step="0.1">
+              <label for="ns-expansionGlowDuration">Expansion Duration (ms)</label>
+              <input type="number" id="ns-expansionGlowDuration" value="10000" min="0" max="30000" step="1000">
             </div>
           </div>
           <button class="btn-primary btn-sm" onclick="applyNodeStyle()">Apply Shared Node Style</button>
@@ -585,15 +595,15 @@
           </div>
           <div class="field-row">
             <div class="field">
-              <label for="ls-selectedGlowColor">Selected/Hover Halo</label>
+              <label for="ls-selectedGlowColor">Selected Glow</label>
               <input type="color" id="ls-selectedGlowColor" value="#3b82f6">
             </div>
             <div class="field">
-              <label for="ls-selectedGlowOpacity">Halo Opacity</label>
-              <input type="number" id="ls-selectedGlowOpacity" value="0.72" min="0" max="1" step="0.01" required>
+              <label for="ls-selectedGlowOpacity">Glow Opacity</label>
+              <input type="number" id="ls-selectedGlowOpacity" value="0.8" min="0" max="1" step="0.01" required>
             </div>
             <div class="field">
-              <label for="ls-selectedGlowSpread">Halo Spread</label>
+              <label for="ls-selectedGlowSpread">Glow Spread</label>
               <input type="number" id="ls-selectedGlowSpread" value="6" min="0" max="20" step="1" required>
             </div>
           </div>
@@ -743,10 +753,6 @@
             <div class="field">
               <label for="ns-textFillRatio">Fill Ratio</label>
               <input type="number" id="ns-textFillRatio" value="0.85" min="0.1" max="1" step="0.05">
-            </div>
-            <div class="field">
-              <label for="ns-glowSteps">2D Glow Steps</label>
-              <input type="number" id="ns-glowSteps" value="16" min="1" max="32" step="1">
             </div>
           </div>
           <button class="btn-primary btn-sm" onclick="applyTwoDNodeStyle()">Apply 2D Node Style</button>
@@ -977,13 +983,14 @@
         <tr><td><code>fontWeightSelected</code></td><td>number</td><td>700</td><td>Shared selected font weight</td></tr>
         <tr><td><code>nodeStyle.strokeWidthUnselected</code></td><td>number</td><td>0.5</td><td>Shared node border width (2D screen pixels; 3D world units)</td></tr>
         <tr><td><code>nodeStyle.strokeWidthSelected</code></td><td>number</td><td>1</td><td>Shared selected-node border width (2D screen pixels; 3D world units)</td></tr>
-        <tr><td><code>nodeStyle.glowDuration</code></td><td>number</td><td>10000</td><td>Shared fixed-spread expansion pulse fades over this duration (ms)</td></tr>
-        <tr><td><code>nodeStyle.glowSpread</code></td><td>number</td><td>12</td><td>Glow radius, shared across renderers</td></tr>
-        <tr><td><code>nodeStyle.expansionGlowSpreadScale</code></td><td>number</td><td>0.9</td><td>Fraction (0–1) of the selected halo's radial spread used by expansion pulses</td></tr>
-        <tr><td><code>twoD.nodeStyle.glowSteps</code></td><td>number</td><td>16</td><td>Base number of 2D gradient rings at the default <code>glowSpread</code>; ring count scales with actual width to keep fade density consistent</td></tr>
-        <tr><td><code>nodeStyle.glowColor</code></td><td>[r,g,b]</td><td>[255,234,167]</td><td>Expansion pulse RGB color</td></tr>
         <tr><td><code>nodeStyle.selectedGlowColor</code></td><td>[r,g,b]</td><td>[59,130,246]</td><td>Persistent selected-node halo RGB color</td></tr>
-        <tr><td><code>nodeStyle.glowMaxOpacity</code></td><td>number</td><td>0.8</td><td>Peak opacity for expansion pulses and selected halos (0-1)</td></tr>
+        <tr><td><code>nodeStyle.selectedGlowOpacity</code></td><td>number</td><td>0.8</td><td>Persistent selected-node halo opacity (0-1)</td></tr>
+        <tr><td><code>nodeStyle.selectedGlowSpread</code></td><td>number</td><td>12</td><td>Selected-node halo spread</td></tr>
+        <tr><td><code>nodeStyle.expansionGlow.color</code></td><td>[r,g,b]</td><td>[255,234,167]</td><td>Expansion pulse color</td></tr>
+        <tr><td><code>nodeStyle.expansionGlow.opacity</code></td><td>number</td><td>0.9</td><td>Expansion pulse peak opacity (0-1)</td></tr>
+        <tr><td><code>nodeStyle.expansionGlow.spread</code></td><td>number</td><td>10</td><td>Expansion pulse spread</td></tr>
+        <tr><td><code>nodeStyle.expansionGlow.spreadScale</code></td><td>number</td><td>0.9</td><td>Scale applied to expansion pulse spread (0-1)</td></tr>
+        <tr><td><code>nodeStyle.expansionGlow.duration</code></td><td>number</td><td>10000</td><td>Expansion pulse duration (ms)</td></tr>
         <tr><td><code>twoD.nodeStyle.fontSize</code></td><td>number</td><td>6</td><td>Inside 2D caption size (world units); outside captions use shared nodeStyle.captionFontSize</td></tr>
         <tr><td><code>twoD.nodeStyle.textFillRatio</code></td><td>number</td><td>0.85</td><td>Fit inside captions on one line within this fraction of the node radius; set to 0 for fixed-size wrapping.</td></tr>
         <tr><td><code>twoD.nodeStyle.captionPosition</code></td><td>'inside' | 'above' | 'below' | 'left' | 'right'</td><td>'above'</td><td>2D caption placement. Outside captions use the canvas foreground color.</td></tr>
@@ -999,7 +1006,7 @@
         <tr><td><code>fontWeightSelected</code></td><td>number</td><td>700</td><td>Shared selected font weight</td></tr>
         <tr><td><code>linkStyle.edgeGap</code></td><td>number</td><td>2</td><td>Shared gap between link endpoints and node borders, in graph/world units</td></tr>
         <tr><td><code>linkStyle.selectedGlowColor</code></td><td>[r,g,b]</td><td>[59,130,246]</td><td>Persistent selected/hovered link and arrowhead halo color</td></tr>
-        <tr><td><code>linkStyle.selectedGlowOpacity</code></td><td>number</td><td>0.72</td><td>Persistent selected/hovered link and arrowhead halo opacity (0-1)</td></tr>
+        <tr><td><code>linkStyle.selectedGlowOpacity</code></td><td>number</td><td>0.8</td><td>Persistent selected/hovered link and arrowhead halo opacity (0-1)</td></tr>
         <tr><td><code>linkStyle.selectedGlowSpread</code></td><td>number</td><td>6</td><td>Selected/hovered link and arrowhead halo spread (2D pixels / 3D world units)</td></tr>
         <tr><td><code>twoD.linkStyle.arrowWidthRatio</code></td><td>number</td><td>1.6</td><td>2D arrow width/height ratio</td></tr>
         <tr><td><code>twoD.linkStyle.arrowNotchRatio</code></td><td>number</td><td>0.2</td><td>2D arrow notch depth</td></tr>
@@ -1310,8 +1317,15 @@
     // ===== Config Apply Handlers =====
     window.applyNodeStyle = () => {
       const captionFontSize = document.getElementById('ns-captionFontSize');
+      const selectedGlowOpacity = document.getElementById('ns-selectedGlowOpacity');
+      const selectedGlowSpread = document.getElementById('ns-selectedGlowSpread');
+      const expansionGlowOpacity = document.getElementById('ns-expansionGlowOpacity');
+      const expansionGlowSpread = document.getElementById('ns-expansionGlowSpread');
       const expansionGlowSpreadScale = document.getElementById('ns-expansionGlowSpreadScale');
-      if (!captionFontSize.reportValidity() || !expansionGlowSpreadScale.reportValidity()) return;
+      const expansionGlowDuration = document.getElementById('ns-expansionGlowDuration');
+      if (![captionFontSize, selectedGlowOpacity, selectedGlowSpread, expansionGlowOpacity,
+        expansionGlowSpread, expansionGlowSpreadScale, expansionGlowDuration]
+        .every(input => input.reportValidity())) return;
       canvas.setConfig({
         nodeStyle: {
           fontFamily: document.getElementById('ns-fontFamily').value,
@@ -1320,12 +1334,16 @@
           fontWeightSelected: parseInt(document.getElementById('ns-fontWeightSelected').value),
           strokeWidthUnselected: parseFloat(document.getElementById('ns-strokeWidthUnselected').value),
           strokeWidthSelected: parseFloat(document.getElementById('ns-strokeWidthSelected').value),
-          glowDuration: parseInt(document.getElementById('ns-glowDuration').value),
-          glowSpread: parseInt(document.getElementById('ns-glowSpread').value),
-          expansionGlowSpreadScale: expansionGlowSpreadScale.valueAsNumber / 100,
-          glowColor: hexToRgb(document.getElementById('ns-glowColor').value),
           selectedGlowColor: hexToRgb(document.getElementById('ns-selectedGlowColor').value),
-          glowMaxOpacity: parseFloat(document.getElementById('ns-glowMaxOpacity').value),
+          selectedGlowOpacity: selectedGlowOpacity.valueAsNumber,
+          selectedGlowSpread: selectedGlowSpread.valueAsNumber,
+          expansionGlow: {
+            color: hexToRgb(document.getElementById('ns-expansionGlowColor').value),
+            opacity: expansionGlowOpacity.valueAsNumber,
+            spread: expansionGlowSpread.valueAsNumber,
+            spreadScale: expansionGlowSpreadScale.valueAsNumber / 100,
+            duration: expansionGlowDuration.valueAsNumber,
+          },
         },
       });
     };
@@ -1338,7 +1356,6 @@
           nodeStyle: {
             fontSize: fontSize.valueAsNumber,
             textFillRatio: parseFloat(document.getElementById('ns-textFillRatio').value),
-            glowSteps: parseInt(document.getElementById('ns-glowSteps').value),
           },
         },
       });

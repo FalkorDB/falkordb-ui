@@ -66,8 +66,35 @@ describe("3D edge shaft", () => {
 
     expect(shaftBounds.min.x).toBeCloseTo(3);
     expect(shaftBounds.max.x).toBeCloseTo(166);
+    expect(arrowGlow.position.x).toBeCloseTo(176);
+    expect(arrowGlow.position.y).toBeCloseTo(0);
     expect(arrowBounds.min.x).toBeLessThan(166);
-    expect(arrowBounds.max.x).toBeCloseTo(186);
+    expect(arrowBounds.max.x).toBeCloseTo(189);
+  });
+
+  it("shifts a curved arrow halo toward the target along its cone axis", () => {
+    const curve = new THREE.QuadraticBezierCurve3(start, new THREE.Vector3(100, 120, 35), end);
+    const spread = 6;
+    const targetRadius = 10;
+    const arrowLength = 20;
+    const sourceRadius = 6;
+    const edgeGap = 4;
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, spread, true);
+    shaft.update(start, end, curve, targetRadius, arrowLength, sourceRadius, edgeGap);
+
+    const length = curve.getLength();
+    const startT = THREE.MathUtils.clamp((sourceRadius + edgeGap) / length, 0, 1);
+    const shaftEnd = THREE.MathUtils.clamp(1 - (targetRadius + arrowLength + edgeGap) / length, startT, 1);
+    const arrowStart = THREE.MathUtils.clamp(shaftEnd - spread / length, startT, 1);
+    const arrowEnd = THREE.MathUtils.clamp(1 - (targetRadius + edgeGap) / length, startT, 1);
+    const expectedCenter = curve.getPoint(arrowStart).add(curve.getPoint(arrowEnd)).multiplyScalar(0.5);
+    const axis = curve.getPoint(arrowEnd).sub(curve.getPoint(arrowStart)).normalize();
+    expectedCenter.addScaledVector(axis, spread / 2);
+
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
+    expect(arrowGlow.position.distanceTo(expectedCenter)).toBeCloseTo(0);
+    shaft.dispose();
   });
 
   it("renders the 3D link halo from both sides", () => {
@@ -79,7 +106,7 @@ describe("3D edge shaft", () => {
     expect(shaftGlow.material.side).toBe(THREE.DoubleSide);
   });
 
-  it("uses a view-independent radial opacity profile for selected link glow", () => {
+  it("uses one continuous shader falloff for selected link and arrow glow", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -90,24 +117,19 @@ describe("3D edge shaft", () => {
 
     for (const mesh of glowMeshes) {
       const positions = mesh.geometry.getAttribute("position");
-      const bandOpacity = mesh.geometry.getAttribute("glowBandOpacity");
-      expect(bandOpacity).toBeDefined();
-      if (!bandOpacity) throw new Error("Missing radial glow opacity attribute.");
+      expect(mesh.geometry.getAttribute("glowBandOpacity")).toBeUndefined();
       expect(positions).toBeDefined();
       if (!positions) throw new Error("Missing link glow positions.");
-      expect(bandOpacity.count).toBe(positions.count);
-      expect(mesh.geometry.getAttribute("normal")).toBeUndefined();
-      expect(mesh.geometry.getAttribute("uv")).toBeUndefined();
-      expect(new Set(Array.from({ length: bandOpacity.count }, (_, index) => bandOpacity.getX(index))).size)
-        .toBe(8);
+      expect(mesh.geometry.getAttribute("normal")).toBeDefined();
       expect(Array.from(positions.array).every(Number.isFinite)).toBe(true);
 
       const material = mesh.material as THREE.ShaderMaterial;
       expect(material.depthTest).toBe(true);
       expect(material.depthWrite).toBe(false);
       expect(material.side).toBe(THREE.DoubleSide);
-      expect(material.vertexShader).toContain("glowBandOpacity");
-      expect(material.fragmentShader).not.toContain("vOutlineNormal");
+      expect(material.vertexShader).toContain("vOutlineNormal");
+      expect(material.fragmentShader).toContain("glowVisibilityFloor");
+      expect(material.uniforms.glowVisibilityFloor?.value).toBeGreaterThan(0);
     }
 
     expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
@@ -288,16 +310,19 @@ describe("3D edge shaft", () => {
     expect(shaftGlow.geometry).not.toBe(initialGeometry);
   });
 
-  it("extends the arrow halo when its spread increases", () => {
+  it("keeps the arrow halo centered as spread grows toward the target", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 3, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20);
     const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
     const initialX = arrowGlow.position.x;
+    const initialBounds = new THREE.Box3().setFromObject(arrowGlow);
 
     shaft.setGlowStyle([59, 130, 246], 0.72, 10, true);
 
-    expect(arrowGlow.position.x).toBeLessThan(initialX);
+    const updatedBounds = new THREE.Box3().setFromObject(arrowGlow);
+    expect(arrowGlow.position.x).toBeCloseTo(initialX);
+    expect(updatedBounds.max.x).toBeGreaterThan(initialBounds.max.x);
   });
 
   it("rebuilds the radial halo when the link width changes", () => {

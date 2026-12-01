@@ -26,6 +26,19 @@ function extractFunction(source: string, name: string) {
   throw new Error(`Could not find end of ${name}`);
 }
 
+function extractWindowHandlerBody(source: string, name: string) {
+  const start = source.indexOf(`window.${name} = () => {`);
+  expect(start, `Expected example to define window.${name}`).toBeGreaterThanOrEqual(0);
+
+  const bodyStart = source.indexOf("{", start);
+  let depth = 0;
+  for (let index = bodyStart; index < source.length; index++) {
+    if (source[index] === "{") depth++;
+    if (source[index] === "}" && --depth === 0) return source.slice(bodyStart + 1, index);
+  }
+  throw new Error(`Could not find end of window.${name}`);
+}
+
 function createSelectionHarness(initialGraphData = { nodes: [], links: [] }) {
   const moduleScript = getModuleScript();
   const functions = [
@@ -136,8 +149,8 @@ type TestNode = {
 
 type TestLink = {
   id: number;
-  source: number;
-  target: number;
+  source: number | TestNode;
+  target: number | TestNode;
   relationship: string;
 };
 
@@ -265,6 +278,29 @@ describe("interactive example dimensions and hover", () => {
     expect(example.getSelectedElements()).toEqual([remainingLink]);
     expect(example.getButtonDisplay("btn-delete-node")).toBe("none");
     expect(example.getButtonDisplay("btn-delete-link")).toBe("");
+  });
+
+  it("clears selected links with resolved endpoints when deleting an incident node", () => {
+    const node1 = makeNode(1);
+    const node2 = makeNode(2);
+    const graphLink = makeLink(10, node1.id, node2.id);
+    const clickedLink = { ...graphLink, source: node1, target: node2 };
+    const example = createSelectionHarness({
+      nodes: [node1, node2],
+      links: [graphLink],
+    });
+
+    example.handleNodeClick(node1, { ctrlKey: true, timeStamp: 100 });
+    example.handleLinkClick(clickedLink, { ctrlKey: true });
+    example.deleteSelectedNode();
+
+    expect(example.getGraphData()).toEqual({
+      nodes: [node2],
+      links: [],
+    });
+    expect(example.getSelectedElements()).toEqual([]);
+    expect(example.getButtonDisplay("btn-delete-node")).toBe("none");
+    expect(example.getButtonDisplay("btn-delete-link")).toBe("none");
   });
 
   it("deletes all selected links while preserving selected nodes", () => {
@@ -631,6 +667,12 @@ describe("interactive example dimensions and hover", () => {
     expect(sidebar?.querySelector("#node-shape")).not.toBeNull();
     expect(scopeLabels).toEqual(["Shared / Root", "2D", "3D"]);
     expect(sidebar?.querySelector("#ns-selectedGlowColor")).not.toBeNull();
+    expect(sidebar?.querySelector("#ns-selectedGlowOpacity")).not.toBeNull();
+    expect(sidebar?.querySelector("#ns-selectedGlowSpread")).not.toBeNull();
+    expect(sidebar?.querySelector("#ns-expansionGlowColor")).not.toBeNull();
+    expect(sidebar?.querySelector("#ns-expansionGlowOpacity")).not.toBeNull();
+    expect(sidebar?.querySelector("#ns-expansionGlowSpread")).not.toBeNull();
+    expect(sidebar?.querySelector("#ns-expansionGlowSpreadScale")).not.toBeNull();
     expect(sidebar?.querySelector("#td-linkWidth")).not.toBeNull();
     expect(sidebar?.querySelector("#lg-enabled")).not.toBeNull();
   });
@@ -644,11 +686,94 @@ describe("interactive example dimensions and hover", () => {
       ?.trim();
 
     expect(sectionTitleFor("#ns-fontFamily")).toBe("Shared Node Style");
+    expect(sectionTitleFor("#ns-expansionGlowSpreadScale")).toBe("Shared Node Style");
     expect(sectionTitleFor("#ns-fontSize")).toBe("2D Node Rendering");
     expect(sectionTitleFor("#ls-fontFamily")).toBe("Shared Link Style");
     expect(sectionTitleFor("#ls-arrowWidthRatio")).toBe("2D Link Geometry");
     expect(sectionTitleFor("#int-tooltipFontSize")).toBe("Shared Interaction");
     expect(sectionTitleFor("#int-linkHitWidth")).toBe("2D Interaction");
     expect(sectionTitleFor("#td-linkWidth")).toBe("3D Link Rendering & Large Graph");
+  });
+
+  it("allows applying the default shared link halo opacity", () => {
+    const opacity = example.querySelector<HTMLInputElement>("#ls-selectedGlowOpacity");
+
+    expect(opacity?.checkValidity()).toBe(true);
+  });
+
+  it("uses matching controls for node and link selected glow", () => {
+    for (const suffix of ["Color", "Opacity", "Spread"]) {
+      const nodeId = `ns-selectedGlow${suffix}`;
+      const linkId = `ls-selectedGlow${suffix}`;
+      const nodeLabel = example.querySelector(`label[for="${nodeId}"]`)?.textContent?.trim();
+      const linkLabel = example.querySelector(`label[for="${linkId}"]`)?.textContent?.trim();
+      const nodeInput = example.querySelector<HTMLInputElement>(`#${nodeId}`);
+      const linkInput = example.querySelector<HTMLInputElement>(`#${linkId}`);
+
+      expect(linkLabel).toBe(nodeLabel);
+      expect(linkInput?.type).toBe(nodeInput?.type);
+    }
+  });
+
+  it("applies node and link glow controls to independent shared settings", () => {
+    const moduleScript = getModuleScript();
+    const updates: Array<Record<string, unknown>> = [];
+    const canvas = { setConfig: (config: Record<string, unknown>) => updates.push(config) };
+    const hexToRgb = (value: string) => [
+      Number.parseInt(value.slice(1, 3), 16),
+      Number.parseInt(value.slice(3, 5), 16),
+      Number.parseInt(value.slice(5, 7), 16),
+    ];
+    const applyNodeStyle = new Function(
+      "canvas",
+      "document",
+      "hexToRgb",
+      `return () => {${extractWindowHandlerBody(moduleScript, "applyNodeStyle")}}`,
+    )(canvas, example, hexToRgb) as () => void;
+    const applyLinkStyle = new Function(
+      "canvas",
+      "document",
+      "hexToRgb",
+      `return () => {${extractWindowHandlerBody(moduleScript, "applyLinkStyle")}}`,
+    )(canvas, example, hexToRgb) as () => void;
+
+    example.querySelector<HTMLInputElement>("#ns-selectedGlowColor")!.value = "#ff0000";
+    example.querySelector<HTMLInputElement>("#ns-selectedGlowOpacity")!.value = "0.4";
+    example.querySelector<HTMLInputElement>("#ns-selectedGlowSpread")!.value = "7";
+    example.querySelector<HTMLInputElement>("#ns-expansionGlowColor")!.value = "#ffff00";
+    example.querySelector<HTMLInputElement>("#ns-expansionGlowOpacity")!.value = "0.7";
+    example.querySelector<HTMLInputElement>("#ns-expansionGlowSpread")!.value = "8";
+    example.querySelector<HTMLInputElement>("#ns-expansionGlowSpreadScale")!.value = "65";
+    example.querySelector<HTMLInputElement>("#ns-expansionGlowDuration")!.value = "6000";
+    example.querySelector<HTMLInputElement>("#ls-selectedGlowColor")!.value = "#00ff00";
+    example.querySelector<HTMLInputElement>("#ls-selectedGlowOpacity")!.value = "0.6";
+    example.querySelector<HTMLInputElement>("#ls-selectedGlowSpread")!.value = "5";
+
+    applyNodeStyle();
+    applyLinkStyle();
+
+    expect(updates[0]).toMatchObject({
+      nodeStyle: {
+        selectedGlowColor: [255, 0, 0],
+        selectedGlowOpacity: 0.4,
+        selectedGlowSpread: 7,
+        expansionGlow: {
+          color: [255, 255, 0],
+          opacity: 0.7,
+          spread: 8,
+          spreadScale: 0.65,
+          duration: 6000,
+        },
+      },
+    });
+    expect(updates[0].linkStyle).toBeUndefined();
+    expect(updates[1]).toMatchObject({
+      linkStyle: {
+        selectedGlowColor: [0, 255, 0],
+        selectedGlowOpacity: 0.6,
+        selectedGlowSpread: 5,
+      },
+    });
+    expect(updates[1].nodeStyle).toBeUndefined();
   });
 });

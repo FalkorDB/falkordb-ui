@@ -12,12 +12,14 @@ aliases: update call sites and TypeScript imports before upgrading.
   trims built-in links in both renderers.
 - Large-graph controls shared by both renderers use root `largeGraph`.
   `threeD.largeGraph` contains only the 3D caption limit and node instancing.
-- Shared glow settings move to root `nodeStyle`; `twoD.nodeStyle.glowSteps`
-  remains 2D-only.
-  The expansion glow default changes from blue to yellow (`[255, 234, 167]`),
-  and `nodeStyle.selectedGlowColor` adds a persistent blue selection halo.
-  `nodeStyle.glowMaxOpacity` now defaults to `0.8` and controls the expansion
-  pulse's peak opacity as well as selected-halo strength.
+- Selected-node halo settings are independently configurable through
+  `nodeStyle.selectedGlowColor`, `selectedGlowOpacity` (`0.8`), and
+  `selectedGlowSpread` (`12`).
+  Expansion/collapse settings move to `nodeStyle.expansionGlow`, with defaults
+  yellow (`[255, 234, 167]`), opacity `0.9`, spread `10`, spread scale `0.9`,
+  and duration `10000` ms.
+  Link halos default to opacity `0.8` and spread `6`. The obsolete combined
+  node glow fields and `twoD.nodeStyle.glowSteps` are removed without aliases.
   The selected halo is suppressed while an expansion/collapse pulse is active,
   then returns when the pulse expires.
 - 2D captions now default to `above` nodes. Set
@@ -87,9 +89,39 @@ The shared node strokes and link gap belong at the root:
   `twoD.nodeStyle.strokeWidthUnselected` to `nodeStyle`.
 - Move `twoD.linkStyle.edgeGap` to `linkStyle.edgeGap`; the default gap of `2`
   now trims built-in links in both dimensions.
-- Shared `glowDuration`, `glowSpread`, `glowColor`, and `glowMaxOpacity` belong
-  in root `nodeStyle`. `glowSteps` stays under `twoD.nodeStyle`, and
-  `selectedGlowColor` configures the shared selected-node halo.
+- Replace `nodeStyle.glowDuration` with
+  `nodeStyle.expansionGlow.duration`.
+- Replace `nodeStyle.expansionGlowSpreadScale` with
+  `nodeStyle.expansionGlow.spreadScale`.
+- Replace `nodeStyle.glowColor` with `nodeStyle.expansionGlow.color`.
+- Replace `nodeStyle.glowSpread` with both
+  `nodeStyle.selectedGlowSpread` and `nodeStyle.expansionGlow.spread` when
+  preserving the former shared spread.
+- Replace `nodeStyle.glowMaxOpacity` with both
+  `nodeStyle.selectedGlowOpacity` and `nodeStyle.expansionGlow.opacity` when
+  preserving the former shared opacity.
+- Remove `twoD.nodeStyle.glowSteps` and `nodeStyle.glowSteps`; the new renderers
+  do not expose a configurable ring count.
+
+For example, preserve previous values explicitly instead of relying on the
+new independent defaults:
+
+```typescript
+canvas.setConfig({
+  nodeStyle: {
+    selectedGlowColor: [59, 130, 246],
+    selectedGlowOpacity: 0.8,
+    selectedGlowSpread: 12,
+    expansionGlow: {
+      color: [255, 234, 167],
+      opacity: 0.8,
+      spread: 12,
+      spreadScale: 0.9,
+      duration: 10000,
+    },
+  },
+});
+```
 
 `twoD.nodeStyle.fontSize` and `textFillRatio` affect inside captions only;
 outside captions use the shared `nodeStyle.captionFontSize` (default `6`

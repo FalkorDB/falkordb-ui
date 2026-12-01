@@ -1289,7 +1289,7 @@ describe("3D scene objects", () => {
     expect(selected.material).toBeInstanceOf(ShaderMaterial);
     expect(selected.scale.x).toBeCloseTo(42.9);
     expect((selected.material as ShaderMaterial).uniforms.borderOpacity.value).toBe(1);
-    expect((selected.material as ShaderMaterial).uniforms.glowOpacity.value).toBeCloseTo(0.72);
+    expect((selected.material as ShaderMaterial).uniforms.glowOpacity.value).toBeCloseTo(0.8);
     expect((selected.material as ShaderMaterial).uniforms.bodyFacingThreshold.value).toBeCloseTo(0.885);
     expect((selected.material as ShaderMaterial).uniforms.borderFacingThreshold.value).toBeCloseTo(0.872);
     expect((nodeObject(canvas, 1).body.parent as Group).children
@@ -1307,7 +1307,7 @@ describe("3D scene objects", () => {
     expect(material.uniforms.borderCoreThreshold.value).toBe(0.5);
   });
 
-  it("uses the selected-halo falloff and shared start opacity for expansion pulses", async () => {
+  it("uses the independent expansion opacity for 3D pulses", async () => {
     const canvas = await canvasIn3D();
     const node = canvas.getGraphData().nodes[0];
     node.expand = [true, new Date()];
@@ -1318,13 +1318,13 @@ describe("3D scene objects", () => {
 
     expect(material).toBeInstanceOf(ShaderMaterial);
     expect(material.uniforms.glowFalloffExponent.value).toBe(2);
-    expect(material.uniforms.glowOpacity.value).toBeCloseTo(0.8);
+    expect(material.uniforms.glowOpacity.value).toBeCloseTo(0.9);
     expect(material.uniforms.glowColor.value.getHexString()).toBe("ffeaa7");
   });
 
   it("uses the configured spread scale for 3D expansion pulses", async () => {
     const canvas = await canvasIn3D();
-    canvas.setConfig({ nodeStyle: { expansionGlowSpreadScale: 0.8 } });
+    canvas.setConfig({ nodeStyle: { expansionGlow: { spread: 10, spreadScale: 0.8 } } });
     const node = canvas.getGraphData().nodes[0];
     node.expand = [true, new Date()];
 
@@ -1332,8 +1332,7 @@ describe("3D scene objects", () => {
     const root = body.parent as Group;
     const pulse = root.children.find(child => child.name === "expansion-node-glow") as Mesh;
 
-    const selectedRadius = (node.size * 1.2 + 12 * 1.25) * 1.1;
-    expect(pulse.scale.x).toBeCloseTo(node.size + (selectedRadius - node.size) * 0.8);
+    expect(pulse.scale.x).toBeCloseTo(node.size + 10 * 0.8);
   });
 
   it("draws an active expansion glow beneath the node outline", async () => {
@@ -1373,7 +1372,7 @@ describe("3D scene objects", () => {
     node.size = 20;
     canvas.setConfig({
       isNodeSelected: current => current.id === 1,
-      nodeStyle: { glowSpread: 0 },
+      nodeStyle: { selectedGlowSpread: 0 },
     });
 
     const { outline } = nodeObject(canvas, 1);
@@ -1389,7 +1388,7 @@ describe("3D scene objects", () => {
     const canvas = await canvasIn3D();
     const node = canvas.getGraphData().nodes[0];
     node.expand = [true, new Date()];
-    canvas.setConfig({ nodeStyle: { glowSpread: 0 } });
+    canvas.setConfig({ nodeStyle: { expansionGlow: { spread: 0 } } });
 
     const root = nodeObject(canvas, 1).body.parent as Group;
 
@@ -1427,13 +1426,13 @@ describe("3D scene objects", () => {
       expect(expansionGlow.visible).toBe(true);
       const expansionMaterial = expansionGlow.material as ShaderMaterial;
       expect(expansionMaterial.uniforms.glowColor.value.getHexString()).toBe("ffeaa7");
-      expect(expansionMaterial.uniforms.glowOpacity.value).toBeCloseTo(0.16, 2);
+      expect(expansionMaterial.uniforms.glowOpacity.value).toBeCloseTo(0.18, 2);
       expect(expansionGlow.renderOrder).toBeLessThan(outline.renderOrder);
       expect(material.uniforms.borderOpacity.value).toBeCloseTo(0.2);
 
       now.mockReturnValue(startedAt + 10001);
       Reflect.apply(expansionGlow.onBeforeRender, expansionGlow, []);
-      expect(material.uniforms.glowOpacity.value).toBeCloseTo(0.144);
+      expect(material.uniforms.glowOpacity.value).toBeCloseTo(0.16);
       expect(expansionGlow.parent).toBeNull();
     } finally {
       now.mockRestore();
@@ -1448,8 +1447,8 @@ describe("3D scene objects", () => {
       isNodeSelected: () => true,
       nodeStyle: {
         selectedGlowColor: [1, 2, 3],
-        glowMaxOpacity: 0.8,
-        glowSpread: 20,
+        selectedGlowOpacity: 0.8,
+        selectedGlowSpread: 20,
       },
     });
 
@@ -1458,7 +1457,7 @@ describe("3D scene objects", () => {
 
     expect(outline.geometry).toBeInstanceOf(BoxGeometry);
     expect(material.uniforms.glowColor.value.getHexString()).toBe("010203");
-    expect(material.uniforms.glowOpacity.value).toBeCloseTo(0.72);
+    expect(material.uniforms.glowOpacity.value).toBeCloseTo(0.8);
     expect(outline.scale.x).toBeCloseTo((node.size * 1.2 + 20 * 1.25) * 1.1);
   });
 
@@ -1538,13 +1537,13 @@ describe("3D scene objects", () => {
         if (expansionGlow) Reflect.apply(expansionGlow.onBeforeRender, expansionGlow, []);
 
         expect(outline.visible).toBe(true);
-        expect(material.uniforms.glowOpacity.value).toBeCloseTo(active ? 0 : 0.72);
+        expect(material.uniforms.glowOpacity.value).toBeCloseTo(active ? 0 : 0.8);
         expect(root.children.filter(child => child.name === "node-outline" || child.name === "selected-node-glow"))
           .toHaveLength(1);
         expect(expansionGlow !== undefined).toBe(active);
         if (active) {
           expect(expansionGlow!.visible).toBe(true);
-          expect((expansionGlow!.material as ShaderMaterial).uniforms.glowOpacity.value).toBeCloseTo(0.4, 2);
+          expect((expansionGlow!.material as ShaderMaterial).uniforms.glowOpacity.value).toBeCloseTo(0.45, 2);
         }
       };
 
@@ -1592,7 +1591,7 @@ describe("3D scene objects", () => {
     const canvas = await canvasIn3D();
     canvas.setConfig({
       isNodeSelected: () => true,
-      nodeStyle: { glowSpread: 200 },
+      nodeStyle: { selectedGlowSpread: 200 },
       largeGraph: { enabled: true, viewportPadding: 0 },
       threeD: { largeGraph: { maxLabeledElements: 0 } },
     });
@@ -1616,7 +1615,7 @@ describe("3D scene objects", () => {
     const canvas = await canvasIn3D();
     canvas.setConfig({
       isNodeSelected: () => true,
-      nodeStyle: { glowSpread: 20 },
+      nodeStyle: { selectedGlowSpread: 20 },
       largeGraph: { enabled: true, viewportPadding: 0 },
     });
     canvas.threeD.setCameraState({
@@ -2088,7 +2087,7 @@ describe("3D scene objects", () => {
     expect(shaft.getObjectByName("selected-link-glow")).toBeUndefined();
   });
 
-  it("uses a separate view-independent shader for the 3D link halo", async () => {
+  it("uses the shared continuous shader with a 3D link visibility floor", async () => {
     const canvas = await canvasIn3D();
     const node = canvas.getGraphData().nodes[0];
     const link = canvas.getGraphData().links[0];
@@ -2104,9 +2103,10 @@ describe("3D scene objects", () => {
     const linkShader = linkHalo.material as ShaderMaterial;
 
     expect(linkShader).toBeInstanceOf(ShaderMaterial);
-    expect(linkShader.fragmentShader).not.toBe(nodeShader);
-    expect(linkShader.vertexShader).toContain("glowBandOpacity");
-    expect(linkShader.fragmentShader).not.toContain("vOutlineNormal");
+    expect(linkShader.fragmentShader).toBe(nodeShader);
+    expect(linkShader.vertexShader).toContain("vOutlineNormal");
+    expect(linkShader.fragmentShader).toContain("glowVisibilityFloor");
+    expect(linkShader.uniforms.glowVisibilityFloor?.value).toBeGreaterThan(0);
     expect(linkShader.depthTest).toBe(true);
     expect(linkShader.depthWrite).toBe(false);
     expect(nodeShader).toContain("vOutlineNormal");

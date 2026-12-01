@@ -224,13 +224,14 @@ remain shared.
 | `twoD.nodeStyle.textFillRatio` | `0.85` | 2D auto-size: fit the full inside caption on one line within this fraction of the node radius (0–1). Set to `0` to use `fontSize` and wrap or truncate as needed. Inside captions are omitted when there is insufficient room |
 | `twoD.nodeStyle.captionPosition` | `'above'` | 2D captions can be `'inside'`, `'above'`, `'below'`, `'left'`, or `'right'`. Outside captions use the canvas foreground color |
 | `twoD.nodeStyle.captionGap` | `1` | Non-negative, finite gap in world units from the node border to an outside caption in 2D. Invalid values throw `RangeError` |
-| `nodeStyle.glowDuration` | `10000` | Duration (ms) of the shared fixed-spread pulse; both renderers fade its opacity |
-| `nodeStyle.glowSpread` | `12` | Base glow spread used to size selected halos and expansion/collapse pulses (2D px / 3D world units) |
-| `nodeStyle.expansionGlowSpreadScale` | `0.9` | Fraction (0–1) of the selected halo's radial spread used by expansion/collapse pulses |
-| `nodeStyle.glowColor` | `[255, 234, 167]` | Shared expansion/collapse pulse color as `[r, g, b]` |
-| `nodeStyle.glowMaxOpacity` | `0.8` | Shared maximum pulse opacity (0–1) |
 | `nodeStyle.selectedGlowColor` | `[59, 130, 246]` | Persistent selected-node halo color as `[r, g, b]` |
-| `twoD.nodeStyle.glowSteps` | `16` | Base number of 2D gradient rings at the default `glowSpread`; ring count scales with actual width to keep fade density consistent for selected and expansion glows |
+| `nodeStyle.selectedGlowOpacity` | `0.8` | Persistent selected-node halo opacity (0–1) |
+| `nodeStyle.selectedGlowSpread` | `12` | Selected-node halo spread (2D pixels / 3D world units) |
+| `nodeStyle.expansionGlow.color` | `[255, 234, 167]` | Expansion/collapse pulse color as `[r, g, b]` |
+| `nodeStyle.expansionGlow.opacity` | `0.9` | Expansion/collapse pulse peak opacity (0–1) |
+| `nodeStyle.expansionGlow.spread` | `10` | Expansion/collapse pulse spread (2D pixels / 3D world units) |
+| `nodeStyle.expansionGlow.spreadScale` | `0.9` | Scale (0–1) applied to the expansion pulse spread |
+| `nodeStyle.expansionGlow.duration` | `10000` | Expansion/collapse pulse duration in milliseconds |
 
 The selected-node halo is hidden while an expansion/collapse pulse is active
 and returns after the pulse expires; the node's selected border remains visible.
@@ -245,7 +246,7 @@ and returns after the pulse expires; the node's selected border remains visible.
 | `fontWeightSelected` | `700` | Font weight when selected |
 | `edgeGap` | `2` | Shared gap between link endpoints and node borders, in graph/world units |
 | `selectedGlowColor` | `[59, 130, 246]` | Persistent selected/hovered link and arrowhead halo color as `[r, g, b]` |
-| `selectedGlowOpacity` | `0.72` | Persistent selected/hovered link and arrowhead halo opacity (0–1) |
+| `selectedGlowOpacity` | `0.8` | Persistent selected/hovered link and arrowhead halo opacity (0–1) |
 | `selectedGlowSpread` | `6` | Selected/hovered link and arrowhead halo spread (2D pixels / 3D world units) |
 | `twoD.linkStyle.arrowWidthRatio` | `1.6` | 2D arrow width-to-height ratio |
 | `twoD.linkStyle.arrowNotchRatio` | `0.2` | 2D arrow notch depth ratio |

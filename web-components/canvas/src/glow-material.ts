@@ -7,6 +7,7 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
       borderOpacity: { value: 1 },
       glowColor: { value: new THREE.Color() },
       glowOpacity: { value: 0 },
+      glowVisibilityFloor: { value: 0 },
       glowFalloffExponent: { value: 2 },
       borderCoreThreshold: { value: 0.5 },
       bodyFacingThreshold: { value: 0 },
@@ -29,6 +30,7 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
       uniform float borderOpacity;
       uniform vec3 glowColor;
       uniform float glowOpacity;
+      uniform float glowVisibilityFloor;
       uniform float glowFalloffExponent;
       uniform float borderCoreThreshold;
       uniform float bodyFacingThreshold;
@@ -53,6 +55,7 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
         float glowBand = squareShape > 0.5
           ? 1.0 - smoothstep(0.0, bodyThreshold, facing)
           : pow(1.0 - glowT, glowFalloffExponent);
+        glowBand = max(glowBand, glowVisibilityFloor);
         float borderCore = step(borderCoreThreshold, borderBand);
         float alpha = max(borderOpacity * borderCore, glowOpacity * glowBand);
         vec3 color = mix(glowColor, borderColor, borderCore);
@@ -63,39 +66,6 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
     `,
     side,
     transparent: true,
-    depthWrite: false,
-  });
-}
-
-export function createLinkGlowMaterial(side: THREE.Side): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      glowColor: { value: new THREE.Color() },
-      glowOpacity: { value: 0 },
-    },
-    vertexShader: `
-      attribute float glowBandOpacity;
-      varying float vGlowBandOpacity;
-
-      void main() {
-        vGlowBandOpacity = glowBandOpacity;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 glowColor;
-      uniform float glowOpacity;
-      varying float vGlowBandOpacity;
-
-      void main() {
-        gl_FragColor = vec4(glowColor, glowOpacity * vGlowBandOpacity);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
-    side,
-    transparent: true,
-    depthTest: true,
     depthWrite: false,
   });
 }

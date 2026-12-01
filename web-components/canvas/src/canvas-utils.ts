@@ -57,13 +57,13 @@ const DEFAULT_LINK_CURVE_MULTIPLIER = 0.4;
 
 export function getSelectedNodeOutlineRadius(
   nodeSize: number,
-  glowSpread: number,
-  glowMaxOpacity: number,
+  selectedGlowSpread: number,
+  selectedGlowOpacity: number,
 ): number {
-  if (glowSpread <= 0 || glowMaxOpacity <= 0) {
+  if (selectedGlowSpread <= 0 || selectedGlowOpacity <= 0) {
     return nodeSize * SELECTED_BORDER_SCALE;
   }
-  return (nodeSize * 1.2 + glowSpread * 1.25) * 1.1;
+  return (nodeSize * 1.2 + selectedGlowSpread * 1.25) * 1.1;
 }
 
 type NodePair = [number, number];

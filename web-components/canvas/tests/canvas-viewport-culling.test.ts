@@ -276,6 +276,30 @@ describe("viewport culling", () => {
     expect(farAway.fillText).not.toHaveBeenCalled();
   });
 
+  it("uses the shared caption font size when culling outside captions", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800, height: 600,
+      captionsKeys: [["name", true]],
+      nodeStyle: { captionFontSize: 16 },
+      largeGraph: { viewportPadding: 0, skipLabelsAtLowZoom: false },
+      twoD: { nodeStyle: { captionPosition: "above", captionGap: 0 } },
+    });
+    canvas.setData(SIMPLE_DATA);
+    const instance = getLastInstance();
+    setupInstanceDimensions(instance);
+    const node = canvas.getGraphData().nodes[0];
+    node.x = 0;
+    node.y = 330;
+    node.size = 6;
+    triggerZoom({ k: 1, x: 0, y: 0 });
+
+    const ctx = createCtxSpy();
+    instance.callbacks.nodeCanvasObject!(node, ctx);
+
+    expect(ctx.fillText).toHaveBeenCalledWith("n1", 0, 323.5);
+  });
+
   it("reuses offscreen caption measurements and refreshes them when text or fonts change", () => {
     let selected = false;
     const canvas = createCanvas();
@@ -359,6 +383,35 @@ describe("viewport culling", () => {
 
     // Node at x=-450 is within padded bounds [-500, 500], so it should be drawn
     expect(ctx.arc).toHaveBeenCalled();
+  });
+
+  it("uses configured selected and expansion spreads when culling nodes", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { viewportPadding: 0 },
+      isNodeSelected: () => true,
+      nodeStyle: {
+        selectedGlowSpread: 0,
+        expansionGlow: { opacity: 0.9, spread: 0 },
+      },
+    });
+    canvas.setData(SIMPLE_DATA);
+
+    const instance = getLastInstance();
+    setupInstanceDimensions(instance);
+
+    const node = canvas.getGraphData().nodes[0];
+    node.x = 410;
+    node.y = 0;
+    node.size = 6;
+    triggerZoom({ k: 1, x: 0, y: 0 });
+
+    const ctx = createCtxSpy();
+    instance.callbacks.nodeCanvasObject!(node, ctx);
+
+    expect(ctx.arc).not.toHaveBeenCalled();
   });
 
   it("disabling largeGraph stops culling — previously culled nodes are drawn", () => {

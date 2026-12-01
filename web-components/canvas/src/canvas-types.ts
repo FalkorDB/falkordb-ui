@@ -3,6 +3,20 @@ import type { Object3D } from "three";
 
 // ─── Style & Behavior Sub-Configs ────────────────────────────────────────────
 
+/** Expansion/collapse pulse settings, independent from the selected-node halo. */
+export interface NodeExpansionGlowConfig {
+  /** Expansion/collapse pulse color as [r, g, b]. Default: [255, 234, 167] (yellow) */
+  color?: [number, number, number];
+  /** Peak expansion/collapse pulse opacity (0–1). Default: 0.9 */
+  opacity?: number;
+  /** Expansion/collapse pulse spread in 2D pixels / 3D world units. Default: 10 */
+  spread?: number;
+  /** Fraction (0–1) of the expansion spread used by the pulse. Default: 0.9 */
+  spreadScale?: number;
+  /** Expansion/collapse pulse duration in milliseconds. Default: 10000 */
+  duration?: number;
+}
+
 /** Node style fields shared by the 2D and 3D renderers. */
 export interface NodeStyleConfig {
   /** Font family for node labels. Default: 'SofiaSans' */
@@ -17,24 +31,18 @@ export interface NodeStyleConfig {
   strokeWidthSelected?: number;
   /** Stroke width when node is not selected. Default: 0.5 */
   strokeWidthUnselected?: number;
-  /** Glow effect duration in ms after expand/collapse. Default: 10000 */
-  glowDuration?: number;
-  /** Base glow spread used to size selected halos and expansion pulses (2D px / 3D world units). Default: 12 */
-  glowSpread?: number;
-  /** Fraction of the selected halo's radial spread used by expansion/collapse pulses (0–1). Default: 0.9 */
-  expansionGlowSpreadScale?: number;
-  /** Expansion glow color as [r, g, b]. Default: [255, 234, 167] (yellow) */
-  glowColor?: [number, number, number];
-  /** Shared peak expansion-pulse and selected-halo opacity (0–1). Default: 0.8 */
-  glowMaxOpacity?: number;
   /** Persistent selected-node halo color as [r, g, b]. Default: [59, 130, 246] (blue) */
   selectedGlowColor?: [number, number, number];
+  /** Persistent selected-node halo opacity (0–1). Default: 0.8 */
+  selectedGlowOpacity?: number;
+  /** Selected-node halo spread in 2D pixels / 3D world units. Default: 12 */
+  selectedGlowSpread?: number;
+  /** Expansion/collapse pulse settings, independent from selected-node halo settings. */
+  expansionGlow?: NodeExpansionGlowConfig;
 }
 
 /** Canvas-specific node style fields. */
 export interface TwoDNodeStyleConfig {
-  /** Base 2D gradient ring count at the default glowSpread; scales with actual glow width. Default: 16 */
-  glowSteps?: number;
   /**
    * Fixed font size for inside node captions (world units). Default: 6.
    * Used only when captionPosition is 'inside'; textFillRatio takes precedence when positive.
@@ -67,7 +75,7 @@ export interface LinkStyleConfig {
   edgeGap?: number;
   /** Persistent selected-link and arrowhead halo color as [r, g, b]. Default: [59, 130, 246] (blue) */
   selectedGlowColor?: [number, number, number];
-  /** Persistent selected-link and arrowhead halo opacity (0–1). Default: 0.72 */
+  /** Persistent selected-link and arrowhead halo opacity (0–1). Default: 0.8 */
   selectedGlowOpacity?: number;
   /** Selected-link and arrowhead halo spread in 2D pixels / 3D world units. Default: 6 */
   selectedGlowSpread?: number;
@@ -409,6 +417,11 @@ export interface InternalThreeDConfig {
   linkObjectPositionUpdate?: ThreeDConfig["linkObjectPositionUpdate"];
 }
 
+export type InternalNodeStyleConfig =
+  Required<Omit<NodeStyleConfig, "expansionGlow"> & TwoDNodeStyleConfig> & {
+    expansionGlow: Required<NodeExpansionGlowConfig>;
+  };
+
 export interface InternalCanvasConfig extends Omit<CanvasConfig, 'backgroundColor' | 'foregroundColor' | 'captionsKeys' | 'showPropertyKeyPrefix' | 'dimension' | 'layoutMode' | 'layoutOptions' | 'pinOnDragEnd' | 'nodeStyle' | 'linkStyle' | 'simulation' | 'interaction' | 'largeGraph' | 'twoD' | 'threeD'> {
   backgroundColor: string;
   foregroundColor: string;
@@ -419,7 +432,7 @@ export interface InternalCanvasConfig extends Omit<CanvasConfig, 'backgroundColo
   layoutMode: LayoutMode;
   layoutOptions: LayoutOptions;
   pinOnDragEnd: boolean;
-  nodeStyle: Required<NodeStyleConfig & TwoDNodeStyleConfig>;
+  nodeStyle: InternalNodeStyleConfig;
   linkStyle: InternalLinkStyleConfig;
   simulation: Required<SimulationConfig>;
   interaction: Required<InteractionConfig & TwoDInteractionConfig>;

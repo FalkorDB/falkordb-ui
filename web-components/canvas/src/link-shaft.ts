@@ -1,8 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { createLinkGlowMaterial } from "./glow-material.js";
-
-const GLOW_RADIAL_BANDS = 8;
+import { createGlowMaterial } from "./glow-material.js";
 
 class TrimmedCurve extends THREE.Curve<THREE.Vector3> {
   constructor(private readonly curve: THREE.Curve<THREE.Vector3>, private readonly start: number, private readonly end: number) {
@@ -121,8 +119,8 @@ export class LinkShaft extends THREE.Group {
         : this.glowShaftEnd;
     }
     this.ensureGlowMeshes();
-    this.updateGlowMaterial(this.glowShaft!.material);
-    this.updateGlowMaterial(this.glowArrow!.material);
+    this.updateGlowMaterial(this.glowShaft!.material, this.width / 2);
+    this.updateGlowMaterial(this.glowArrow!.material, this.glowArrowRadius);
     if (needsGeometry) this.updateGlowGeometry();
   }
 
@@ -251,7 +249,7 @@ export class LinkShaft extends THREE.Group {
   }
 
   private createGlowMesh(name: string) {
-    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), createLinkGlowMaterial(THREE.DoubleSide));
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), createGlowMaterial(THREE.DoubleSide));
     mesh.name = name;
     mesh.renderOrder = -1;
     mesh.visible = false;
@@ -269,10 +267,16 @@ export class LinkShaft extends THREE.Group {
     this.glowArrow = null;
   }
 
-  private updateGlowMaterial(material: THREE.ShaderMaterial) {
+  private updateGlowMaterial(material: THREE.ShaderMaterial, coreRadius: number) {
     const [red, green, blue] = this.glowColor;
     material.uniforms.glowColor.value.setRGB(red / 255, green / 255, blue / 255, THREE.SRGBColorSpace);
     material.uniforms.glowOpacity.value = this.glowOpacity;
+    material.uniforms.borderColor.value.copy(material.uniforms.glowColor.value);
+    material.uniforms.borderOpacity.value = 0;
+    material.uniforms.glowVisibilityFloor.value = 0.12;
+    const outerRadius = coreRadius + this.glowSpread;
+    const coreRadiusRatio = outerRadius > 0 ? Math.min(1, coreRadius / outerRadius) : 0;
+    material.uniforms.bodyFacingThreshold.value = Math.sqrt(1 - coreRadiusRatio ** 2);
   }
 
   private updateGlowGeometry() {
@@ -283,8 +287,8 @@ export class LinkShaft extends THREE.Group {
       this.glowArrow.visible = false;
       return;
     }
-    this.updateGlowMaterial(this.glowShaft.material);
-    this.updateGlowMaterial(this.glowArrow.material);
+    this.updateGlowMaterial(this.glowShaft.material, this.width / 2);
+    this.updateGlowMaterial(this.glowArrow.material, this.glowArrowRadius);
     const shaftStart = this.lastPath.getPoint(this.glowStart);
     const shaftEnd = this.lastPath.getPoint(this.glowShaftEnd);
     const shaftLength = shaftStart.distanceTo(shaftEnd);
@@ -316,13 +320,11 @@ export class LinkShaft extends THREE.Group {
     this.arrowDirection.normalize();
     this.arrowRotation.setFromUnitVectors(new THREE.Vector3(0, 0, 1), this.arrowDirection);
     this.arrowCenter.copy(arrowStart).add(arrowEnd).multiplyScalar(0.5);
-    const geometries = this.createGlowBandProfiles(this.glowArrowRadius).map(({ radius, opacity }) => {
-      const geometry = new THREE.ConeGeometry(Math.max(0, radius), arrowLength, 12);
-      geometry.rotateX(Math.PI / 2);
-      return this.setGlowBandOpacity(geometry, opacity);
-    });
+    this.arrowCenter.addScaledVector(this.arrowDirection, this.glowSpread / 2);
+    const geometry = new THREE.ConeGeometry(this.glowArrowRadius + this.glowSpread, arrowLength, 12);
+    geometry.rotateX(Math.PI / 2);
     this.glowArrow.geometry.dispose();
-    this.glowArrow.geometry = this.mergeGlowGeometries(geometries);
+    this.glowArrow.geometry = geometry;
     this.glowArrow.position.copy(this.arrowCenter);
     this.glowArrow.quaternion.copy(this.arrowRotation);
   }
@@ -330,13 +332,12 @@ export class LinkShaft extends THREE.Group {
   private createSolidGlowGeometry() {
     const shaftCurve = new TrimmedCurve(this.lastPath!, this.glowStart, this.glowShaftEnd);
     const start = this.lastPath!.getPoint(this.glowStart);
-    const geometries: THREE.BufferGeometry[] = [];
-    for (const { radius, opacity } of this.createGlowBandProfiles(this.width / 2)) {
-      const tube = new THREE.TubeGeometry(shaftCurve, this.lastCurved ? 30 : 1, radius, 12, false);
-      geometries.push(this.setGlowBandOpacity(tube, opacity));
-      geometries.push(this.setGlowBandOpacity(this.createGlowCap(start, radius), opacity));
-    }
-    return this.mergeGlowGeometries(geometries);
+    const radius = this.width / 2 + this.glowSpread;
+    const tube = new THREE.TubeGeometry(shaftCurve, this.lastCurved ? 30 : 1, radius, 12, false);
+    const cap = this.createGlowCap(start, radius);
+    tube.deleteAttribute("uv");
+    cap.deleteAttribute("uv");
+    return this.mergeGlowGeometries([tube, cap]);
   }
 
   private createDashedGlowGeometry(segments: number[]) {
@@ -361,16 +362,14 @@ export class LinkShaft extends THREE.Group {
     }
 
     if (preparedSegments.length === 0) return new THREE.BufferGeometry();
-    const geometries: THREE.BufferGeometry[] = [];
-    for (const { radius, opacity } of this.createGlowBandProfiles(this.width / 2)) {
-      geometries.push(this.createDashedGlowBandGeometry(preparedSegments, radius, opacity));
-      geometries.push(this.setGlowBandOpacity(this.createGlowCap(preparedSegments[0].start, radius), opacity));
-    }
-
-    return this.mergeGlowGeometries(geometries);
+    const radius = this.width / 2 + this.glowSpread;
+    const geometry = this.createDashedGlowSegmentGeometry(preparedSegments, radius);
+    const cap = this.createGlowCap(preparedSegments[0].start, radius);
+    cap.deleteAttribute("uv");
+    return this.mergeGlowGeometries([geometry, cap]);
   }
 
-  private createDashedGlowBandGeometry(
+  private createDashedGlowSegmentGeometry(
     segments: Array<{
       start: THREE.Vector3;
       end: THREE.Vector3;
@@ -378,13 +377,12 @@ export class LinkShaft extends THREE.Group {
       radialB: THREE.Vector3;
     }>,
     radius: number,
-    opacity: number,
   ) {
     const radialSegments = 12;
     const verticesPerSegment = (radialSegments + 1) * 2;
     const indicesPerSegment = radialSegments * 6;
     const positions = new Float32Array(segments.length * verticesPerSegment * 3);
-    const opacities = new Float32Array(segments.length * verticesPerSegment).fill(opacity);
+    const normals = new Float32Array(segments.length * verticesPerSegment * 3);
     const indices = new Uint32Array(segments.length * indicesPerSegment);
     let indexOffset = 0;
 
@@ -394,10 +392,17 @@ export class LinkShaft extends THREE.Group {
         const center = ring === 0 ? start : end;
         for (let radialIndex = 0; radialIndex <= radialSegments; radialIndex++) {
           const angle = 2 * Math.PI * radialIndex / radialSegments;
-          const offset = (vertexBase + ring * (radialSegments + 1) + radialIndex) * 3;
-          positions[offset] = center.x + radius * (radialA.x * Math.cos(angle) + radialB.x * Math.sin(angle));
-          positions[offset + 1] = center.y + radius * (radialA.y * Math.cos(angle) + radialB.y * Math.sin(angle));
-          positions[offset + 2] = center.z + radius * (radialA.z * Math.cos(angle) + radialB.z * Math.sin(angle));
+          const vertex = vertexBase + ring * (radialSegments + 1) + radialIndex;
+          const offset = vertex * 3;
+          const normalX = radialA.x * Math.cos(angle) + radialB.x * Math.sin(angle);
+          const normalY = radialA.y * Math.cos(angle) + radialB.y * Math.sin(angle);
+          const normalZ = radialA.z * Math.cos(angle) + radialB.z * Math.sin(angle);
+          positions[offset] = center.x + radius * normalX;
+          positions[offset + 1] = center.y + radius * normalY;
+          positions[offset + 2] = center.z + radius * normalZ;
+          normals[offset] = normalX;
+          normals[offset + 1] = normalY;
+          normals[offset + 2] = normalZ;
         }
       }
 
@@ -415,7 +420,7 @@ export class LinkShaft extends THREE.Group {
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute("glowBandOpacity", new THREE.BufferAttribute(opacities, 1));
+    geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
@@ -426,31 +431,6 @@ export class LinkShaft extends THREE.Group {
     const cap = new THREE.SphereGeometry(Math.max(0, radius), 12, 8);
     cap.translate(position.x, position.y, position.z);
     return cap;
-  }
-
-  private createGlowBandProfiles(coreRadius: number) {
-    const profiles: Array<{ radius: number; opacity: number }> = [];
-    let previousOpacity = 0;
-    for (let step = GLOW_RADIAL_BANDS; step >= 1; step--) {
-      const progress = step / GLOW_RADIAL_BANDS;
-      const targetOpacity = (1 - progress) ** 2;
-      const opacity = (targetOpacity - previousOpacity) / (1 - previousOpacity);
-      profiles.push({
-        radius: Math.max(0, coreRadius + this.glowSpread * progress),
-        opacity,
-      });
-      previousOpacity = targetOpacity;
-    }
-    return profiles;
-  }
-
-  private setGlowBandOpacity(geometry: THREE.BufferGeometry, opacity: number) {
-    const positions = geometry.getAttribute("position");
-    const values = new Float32Array(positions.count).fill(opacity);
-    geometry.deleteAttribute("normal");
-    geometry.deleteAttribute("uv");
-    geometry.setAttribute("glowBandOpacity", new THREE.BufferAttribute(values, 1));
-    return geometry;
   }
 
   private mergeGlowGeometries(geometries: THREE.BufferGeometry[]) {

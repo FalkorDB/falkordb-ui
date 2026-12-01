@@ -17,7 +17,6 @@ import {
   ARROW_SIZE,
   LINK_DISTANCE,
   LINK_WIDTH,
-  SELECTED_GLOW_OPACITY_SCALE,
   getContrastTextColor,
   getNodeDisplayText,
   getSelectedNodeOutlineRadius,
@@ -326,11 +325,21 @@ export class Graph3D {
 
   private syncNode(node: Node3D, parts: NodeParts) {
     const shapeRadius = node.shape === "square" ? Math.sqrt(3) : 1;
-    const nodeRadius = getSelectedNodeOutlineRadius(
+    const { selectedGlowSpread, selectedGlowOpacity, expansionGlow } = this.host.config.nodeStyle;
+    const selectedNodeRadius = getSelectedNodeOutlineRadius(
       node.size,
-      this.host.config.nodeStyle.glowSpread,
-      this.host.config.nodeStyle.glowMaxOpacity,
+      selectedGlowSpread,
+      selectedGlowOpacity,
     );
+    const expansionTime = node.expand?.[1];
+    const expansionActive = !!expansionTime
+      && expansionGlow.duration > 0
+      && Date.now() - expansionTime.getTime() < expansionGlow.duration
+      && expansionGlow.opacity > 0;
+    const expansionRadius = expansionActive
+      ? node.size + expansionGlow.spread * expansionGlow.spreadScale
+      : 0;
+    const nodeRadius = Math.max(selectedNodeRadius, expansionRadius);
     const captionRadius = parts.label
       ? Math.hypot(parts.label.position.x, parts.label.position.y, parts.label.position.z) +
         parts.label.scale.length() / 2
@@ -1503,8 +1512,8 @@ export class Graph3D {
     outline.scale.setScalar(state.selected
       ? getSelectedNodeOutlineRadius(
         node.size,
-        config.nodeStyle.glowSpread,
-        config.nodeStyle.glowMaxOpacity,
+        config.nodeStyle.selectedGlowSpread,
+        config.nodeStyle.selectedGlowOpacity,
       )
       : node.size + config.nodeStyle.strokeWidthUnselected);
     const borderColor = node.borderColor ?? config.foregroundColor;
@@ -1524,13 +1533,13 @@ export class Graph3D {
         red / 255, green / 255, blue / 255, THREE.SRGBColorSpace,
       );
       selectionOutline.uniforms.glowOpacity.value =
-        config.nodeStyle.glowSpread > 0
-          ? config.nodeStyle.glowMaxOpacity * SELECTED_GLOW_OPACITY_SCALE * opacity
+        config.nodeStyle.selectedGlowSpread > 0 && config.nodeStyle.selectedGlowOpacity > 0
+          ? config.nodeStyle.selectedGlowOpacity * opacity
           : 0;
       const outerRadius = getSelectedNodeOutlineRadius(
         node.size,
-        config.nodeStyle.glowSpread,
-        config.nodeStyle.glowMaxOpacity,
+        config.nodeStyle.selectedGlowSpread,
+        config.nodeStyle.selectedGlowOpacity,
       );
       selectionOutline.uniforms.bodyFacingThreshold.value =
         Math.sqrt(Math.max(0, 1 - (node.size / outerRadius) ** 2));
@@ -1619,24 +1628,17 @@ export class Graph3D {
 
   private updateExpansionGlow(node: GraphNode, parts: NodeParts) {
     const { nodeStyle } = this.host.config;
+    const { expansionGlow } = nodeStyle;
     const expandTime = node.expand?.[1];
-    const duration = nodeStyle.glowDuration;
+    const duration = expansionGlow.duration;
     const age = expandTime ? Math.max(0, Date.now() - expandTime.getTime()) : duration;
     const baseScale = node.size * (parts.renderState.selected ? SELECTED_OUTLINE_SCALE : 1.05);
-    const selectedOuterRadius = getSelectedNodeOutlineRadius(
-      node.size,
-      nodeStyle.glowSpread,
-      nodeStyle.glowMaxOpacity,
-    );
-    const selectedGlowSpread = nodeStyle.glowSpread > 0 && nodeStyle.glowMaxOpacity > 0
-      ? Math.max(0, selectedOuterRadius - node.size)
-      : 0;
-    const outerRadius = node.size + selectedGlowSpread * nodeStyle.expansionGlowSpreadScale;
+    const outerRadius = node.size + expansionGlow.spread * expansionGlow.spreadScale;
     const active = !!expandTime
       && duration > 0
       && age < duration
       && outerRadius > baseScale
-      && nodeStyle.glowMaxOpacity > 0;
+      && expansionGlow.opacity > 0;
     const outlineTransparent = parts.renderState.opacity < 1 || active;
     if (parts.outlineMaterial.transparent !== outlineTransparent) {
       // Opaque outlines render before transparent glows, regardless of renderOrder.
@@ -1646,8 +1648,10 @@ export class Graph3D {
     if (parts.selectionOutlineMaterial) {
       parts.selectionOutlineMaterial.uniforms.glowOpacity.value = active
         ? 0
-        : parts.renderState.selected && nodeStyle.glowSpread > 0
-          ? nodeStyle.glowMaxOpacity * SELECTED_GLOW_OPACITY_SCALE * parts.renderState.opacity
+        : parts.renderState.selected
+          && nodeStyle.selectedGlowSpread > 0
+          && nodeStyle.selectedGlowOpacity > 0
+          ? nodeStyle.selectedGlowOpacity * parts.renderState.opacity
           : 0;
     }
     if (
@@ -1666,13 +1670,13 @@ export class Graph3D {
     if (!glow.parent) parts.group.add(glow);
     glow.onBeforeRender = () => this.updateExpansionGlow(node, parts);
     const progress = age / duration;
-    const [red, green, blue] = nodeStyle.glowColor;
+    const [red, green, blue] = expansionGlow.color;
     const material = glow.material;
     material.uniforms.glowColor.value.setRGB(red / 255, green / 255, blue / 255, THREE.SRGBColorSpace);
     material.uniforms.borderColor.value.copy(material.uniforms.glowColor.value);
     material.uniforms.borderOpacity.value = 0;
     material.uniforms.glowOpacity.value =
-      nodeStyle.glowMaxOpacity * (1 - progress) * parts.renderState.opacity;
+      expansionGlow.opacity * (1 - progress) * parts.renderState.opacity;
     material.uniforms.bodyFacingThreshold.value = Math.sqrt(
       Math.max(0, 1 - (baseScale / outerRadius) ** 2),
     );
