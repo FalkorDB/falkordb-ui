@@ -66,3 +66,36 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
     depthWrite: false,
   });
 }
+
+export function createLinkGlowMaterial(side: THREE.Side): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      glowColor: { value: new THREE.Color() },
+      glowOpacity: { value: 0 },
+    },
+    vertexShader: `
+      attribute float glowBandOpacity;
+      varying float vGlowBandOpacity;
+
+      void main() {
+        vGlowBandOpacity = glowBandOpacity;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 glowColor;
+      uniform float glowOpacity;
+      varying float vGlowBandOpacity;
+
+      void main() {
+        gl_FragColor = vec4(glowColor, glowOpacity * vGlowBandOpacity);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+    side,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+  });
+}

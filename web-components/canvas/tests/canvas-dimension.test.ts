@@ -2088,7 +2088,7 @@ describe("3D scene objects", () => {
     expect(shaft.getObjectByName("selected-link-glow")).toBeUndefined();
   });
 
-  it("uses the selected-node shader for the 3D link halo", async () => {
+  it("uses a separate view-independent shader for the 3D link halo", async () => {
     const canvas = await canvasIn3D();
     const node = canvas.getGraphData().nodes[0];
     const link = canvas.getGraphData().links[0];
@@ -2104,8 +2104,12 @@ describe("3D scene objects", () => {
     const linkShader = linkHalo.material as ShaderMaterial;
 
     expect(linkShader).toBeInstanceOf(ShaderMaterial);
-    expect(linkShader.fragmentShader).toBe(nodeShader);
-    expect(linkShader.uniforms.glowFalloffExponent.value).toBe(2);
+    expect(linkShader.fragmentShader).not.toBe(nodeShader);
+    expect(linkShader.vertexShader).toContain("glowBandOpacity");
+    expect(linkShader.fragmentShader).not.toContain("vOutlineNormal");
+    expect(linkShader.depthTest).toBe(true);
+    expect(linkShader.depthWrite).toBe(false);
+    expect(nodeShader).toContain("vOutlineNormal");
   });
 
   it("keeps the selected 3D halo dashed like the rendered link", async () => {

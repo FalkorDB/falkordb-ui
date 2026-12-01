@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { LinkShaft } from "../src/link-shaft";
+import { createGlowMaterial } from "../src/glow-material";
 
 describe("3D edge shaft", () => {
   const start = new THREE.Vector3(0, 0, 0);
@@ -76,6 +77,83 @@ describe("3D edge shaft", () => {
 
     const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
     expect(shaftGlow.material.side).toBe(THREE.DoubleSide);
+  });
+
+  it("uses a view-independent radial opacity profile for selected link glow", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20, 6, 4);
+    const glowMeshes = [
+      shaft.getObjectByName("selected-link-glow") as THREE.Mesh,
+      shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh,
+    ];
+
+    for (const mesh of glowMeshes) {
+      const positions = mesh.geometry.getAttribute("position");
+      const bandOpacity = mesh.geometry.getAttribute("glowBandOpacity");
+      expect(bandOpacity).toBeDefined();
+      if (!bandOpacity) throw new Error("Missing radial glow opacity attribute.");
+      expect(positions).toBeDefined();
+      if (!positions) throw new Error("Missing link glow positions.");
+      expect(bandOpacity.count).toBe(positions.count);
+      expect(mesh.geometry.getAttribute("normal")).toBeUndefined();
+      expect(mesh.geometry.getAttribute("uv")).toBeUndefined();
+      expect(new Set(Array.from({ length: bandOpacity.count }, (_, index) => bandOpacity.getX(index))).size)
+        .toBe(8);
+      expect(Array.from(positions.array).every(Number.isFinite)).toBe(true);
+
+      const material = mesh.material as THREE.ShaderMaterial;
+      expect(material.depthTest).toBe(true);
+      expect(material.depthWrite).toBe(false);
+      expect(material.side).toBe(THREE.DoubleSide);
+      expect(material.vertexShader).toContain("glowBandOpacity");
+      expect(material.fragmentShader).not.toContain("vOutlineNormal");
+    }
+
+    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
+    const nodeMaterial = createGlowMaterial();
+    expect(nodeMaterial.fragmentShader).toContain("vOutlineNormal");
+    nodeMaterial.dispose();
+    shaft.dispose();
+  });
+
+  it("keeps dashed link glow confined to visible segments", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(
+      start,
+      end,
+      null,
+      0,
+      0,
+      0,
+      0,
+      [20, 0, 0, 40, 0, 0, 80, 0, 0, 100, 0, 0],
+    );
+    const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const positions = shaftGlow.geometry.getAttribute("position");
+
+    expect(positions.count).toBeGreaterThan(0);
+    expect(Array.from({ length: positions.count }, (_, index) => positions.getX(index))
+      .some(x => x > 45 && x < 75)).toBe(false);
+    shaft.dispose();
+  });
+
+  it("removes link glow meshes when opacity or spread reaches zero", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20);
+    expect(shaft.getObjectByName("selected-link-glow")).toBeDefined();
+
+    shaft.setGlowStyle([59, 130, 246], 0, 6, true);
+    expect(shaft.getObjectByName("selected-link-glow")).toBeUndefined();
+    expect(shaft.getObjectByName("selected-link-arrow-glow")).toBeUndefined();
+
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.setGlowStyle([59, 130, 246], 0.72, 0, true);
+    expect(shaft.getObjectByName("selected-link-glow")).toBeUndefined();
+    expect(shaft.getObjectByName("selected-link-arrow-glow")).toBeUndefined();
+    shaft.dispose();
   });
 
   it("updates arrow halo orientation when a curved link tangent changes", () => {
@@ -220,6 +298,22 @@ describe("3D edge shaft", () => {
     shaft.setGlowStyle([59, 130, 246], 0.72, 10, true);
 
     expect(arrowGlow.position.x).toBeLessThan(initialX);
+  });
+
+  it("rebuilds the radial halo when the link width changes", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 3, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20);
+    const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const initialGeometry = shaftGlow.geometry;
+    const initialBounds = new THREE.Box3().setFromObject(shaftGlow);
+
+    shaft.setStyle(8, new THREE.MeshLambertMaterial());
+
+    const updatedBounds = new THREE.Box3().setFromObject(shaftGlow);
+    expect(shaftGlow.geometry).not.toBe(initialGeometry);
+    expect(updatedBounds.min.y).toBeLessThan(initialBounds.min.y);
+    shaft.dispose();
   });
 
   it("restores the halo after a degenerate update", () => {
