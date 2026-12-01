@@ -2387,11 +2387,14 @@ class FalkorDBCanvas extends HTMLElement {
     ctx.save();
     ctx.lineCap = "round";
     const [red, green, blue] = selectedGlowColor;
-    const steps = Math.max(1, Math.ceil(selectedGlowSpread * 2));
+    const steps = Math.max(1, Math.ceil(16 * selectedGlowSpread / 6));
+    let compositedAlpha = 0;
     for (let step = steps; step >= 1; step--) {
       const progress = step / steps;
       const spread = progress * selectedGlowSpread;
-      const alpha = selectedGlowOpacity * (1 - progress) ** 2;
+      const targetAlpha = selectedGlowOpacity * (1 - progress) ** 2;
+      const alpha = (targetAlpha - compositedAlpha) / (1 - compositedAlpha);
+      compositedAlpha = targetAlpha;
       ctx.strokeStyle = `rgba(${red}, ${green}, ${blue}, ${alpha})`;
       ctx.lineWidth = (lineWidth + 2 * spread) / globalScale;
       ctx.stroke();
@@ -2428,11 +2431,14 @@ class FalkorDBCanvas extends HTMLElement {
     const originalStrokeStyle = ctx.strokeStyle;
     ctx.save();
     const [red, green, blue] = selectedGlowColor;
-    const steps = Math.max(1, Math.ceil(selectedGlowSpread * 2));
+    const steps = Math.max(1, Math.ceil(16 * selectedGlowSpread / 6));
+    let compositedAlpha = 0;
     for (let step = steps; step >= 1; step--) {
       const progress = step / steps;
       const spread = progress * selectedGlowSpread;
-      const alpha = selectedGlowOpacity * (1 - progress) ** 2;
+      const targetAlpha = selectedGlowOpacity * (1 - progress) ** 2;
+      const alpha = (targetAlpha - compositedAlpha) / (1 - compositedAlpha);
+      compositedAlpha = targetAlpha;
       ctx.strokeStyle = `rgba(${red}, ${green}, ${blue}, ${alpha})`;
       ctx.lineWidth = (2 * spread) / globalScale;
       this.traceLinkArrow(ctx, arrow);

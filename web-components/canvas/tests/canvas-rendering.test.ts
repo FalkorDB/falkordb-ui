@@ -1489,6 +1489,134 @@ describe("link rendering", () => {
     expect(selectedCtx.lineCap).toBe("butt");
   });
 
+  it.each([
+    { spread: 3, bandsPerComponent: 8 },
+    { spread: 6, bandsPerComponent: 16 },
+    { spread: 12, bandsPerComponent: 32 },
+  ])("scales selected link glow bands with spread $spread", ({ spread, bandsPerComponent }) => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      linkStyle: { selectedGlowSpread: spread },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0f0", data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#888", width: 3, data: {} },
+      ],
+    });
+
+    const instance = getLastInstance();
+    const link = canvas.getGraphData().links[0];
+    link.source.x = -50;
+    link.source.y = 0;
+    link.target.x = 50;
+    link.target.y = 0;
+    instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
+
+    const ctx = createCtxSpy();
+    const glowStrokes: string[] = [];
+    ctx.stroke.mockImplementation(() => {
+      if (ctx.strokeStyle.startsWith("rgba(59, 130, 246,")) glowStrokes.push(ctx.strokeStyle);
+    });
+    instance.callbacks.linkCanvasObject!(link, ctx, 1);
+
+    expect(glowStrokes).toHaveLength(bandsPerComponent * 2);
+    expect(glowStrokes.slice(0, bandsPerComponent)).toHaveLength(bandsPerComponent);
+    expect(glowStrokes.slice(bandsPerComponent)).toHaveLength(bandsPerComponent);
+    canvas.remove();
+  });
+
+  it("does not draw selected link glow when unselected or spread is zero", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({ width: 800, height: 600, largeGraph: { enabled: false } });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0f0", data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#888", width: 3, data: {} },
+      ],
+    });
+
+    const instance = getLastInstance();
+    const link = canvas.getGraphData().links[0];
+    link.source.x = -50;
+    link.source.y = 0;
+    link.target.x = 50;
+    link.target.y = 0;
+    instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
+
+    const unselectedCtx = createCtxSpy();
+    const unselectedStyles = trackStrokeStyles(unselectedCtx);
+    instance.callbacks.linkCanvasObject!(link, unselectedCtx, 1);
+    expect(unselectedStyles.some(style => style.startsWith("rgba(59, 130, 246,"))).toBe(false);
+
+    canvas.setConfig({ isLinkSelected: () => true, linkStyle: { selectedGlowSpread: 0 } });
+    const zeroSpreadCtx = createCtxSpy();
+    const zeroSpreadStyles = trackStrokeStyles(zeroSpreadCtx);
+    instance.callbacks.linkCanvasObject!(link, zeroSpreadCtx, 1);
+    expect(zeroSpreadStyles.some(style => style.startsWith("rgba(59, 130, 246,"))).toBe(false);
+    canvas.remove();
+  });
+
+  it("composites selected link glow with the node quadratic falloff", () => {
+    const selectedGlowOpacity = 0.72;
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      linkStyle: { selectedGlowOpacity, selectedGlowSpread: 6 },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0f0", data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#888", width: 3, data: {} },
+      ],
+    });
+
+    const instance = getLastInstance();
+    const link = canvas.getGraphData().links[0];
+    link.source.x = -50;
+    link.source.y = 0;
+    link.target.x = 50;
+    link.target.y = 0;
+    instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
+
+    const ctx = createCtxSpy();
+    const styles = trackStrokeStyles(ctx);
+    instance.callbacks.linkCanvasObject!(link, ctx, 1);
+    const glowAlphas = styles
+      .filter(style => style.startsWith("rgba(59, 130, 246,"))
+      .map(style => Number(style.match(/, ([\d.]+)\)$/)?.[1]));
+
+    expect(glowAlphas.length).toBeGreaterThan(0);
+    expect(glowAlphas.length % 2).toBe(0);
+    const steps = glowAlphas.length / 2;
+    for (const componentAlphas of [glowAlphas.slice(0, steps), glowAlphas.slice(steps)]) {
+      let compositedAlpha = 0;
+      componentAlphas.forEach((alpha, index) => {
+        compositedAlpha = alpha + compositedAlpha * (1 - alpha);
+        const progress = 1 - index / steps;
+        const expectedAlpha = selectedGlowOpacity * (1 - progress) ** 2;
+        expect(compositedAlpha).toBeCloseTo(expectedAlpha, 6);
+      });
+    }
+    canvas.remove();
+  });
+
   it("uses configured 2D link widths while preserving per-link unselected widths", () => {
     const canvas = createCanvas();
     canvas.setConfig({
