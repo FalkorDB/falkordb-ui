@@ -230,8 +230,15 @@ describe("3D edge shaft", () => {
 
     shaft.update(start, start, null, 10, 20);
     expect(shaftGlow.visible).toBe(false);
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
+    expect(arrowGlow.visible).toBe(false);
+
+    shaft.setGlowStyle([255, 0, 0], 0.4, 6, true);
+    expect(shaftGlow.visible).toBe(false);
+    expect(arrowGlow.visible).toBe(false);
 
     shaft.update(start, end, null, 10, 20);
     expect(shaftGlow.visible).toBe(true);
+    expect(arrowGlow.visible).toBe(true);
   });
 });

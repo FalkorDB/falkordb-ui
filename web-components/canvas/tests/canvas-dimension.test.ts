@@ -2049,7 +2049,7 @@ describe("3D scene objects", () => {
       },
     });
     const glow = shaft.getObjectByName("selected-link-glow") as Mesh;
-    expect(glow.visible).toBe(true);
+    expect(glow.visible).toBe(false);
     const glowMaterial = glow.material as ShaderMaterial;
     expect(glowMaterial.uniforms.glowColor.value.getHex()).toBe(0xff0000);
     expect(glowMaterial.uniforms.glowOpacity.value).toBeCloseTo(0.6);
@@ -2069,6 +2069,7 @@ describe("3D scene objects", () => {
       start: { x: 0, y: 0, z: 0 },
       end: { x: 100, y: 0, z: 0 },
     }, link);
+    expect(glow.visible).toBe(true);
     const shaftMesh = shaft.children[0] as Mesh;
     shaft.updateMatrixWorld(true);
     const glowBounds = new Box3().setFromObject(glow);

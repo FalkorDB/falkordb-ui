@@ -118,8 +118,6 @@ export class LinkShaft extends THREE.Group {
         : this.glowShaftEnd;
     }
     this.ensureGlowMeshes();
-    this.glowShaft!.visible = true;
-    this.glowArrow!.visible = true;
     this.updateGlowMaterial(this.glowShaft!.material, this.width / 2);
     this.updateGlowMaterial(this.glowArrow!.material, this.glowArrowRadius);
     if (needsGeometry) this.updateGlowGeometry();
