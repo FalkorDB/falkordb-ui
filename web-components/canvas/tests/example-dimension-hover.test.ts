@@ -30,6 +30,7 @@ function createSelectionHarness(initialGraphData = { nodes: [], links: [] }) {
   const moduleScript = getModuleScript();
   const functions = [
     "isLink",
+    "getEndpointId",
     "getSelectedNodes",
     "getSelectedLinks",
     "updateSelection",

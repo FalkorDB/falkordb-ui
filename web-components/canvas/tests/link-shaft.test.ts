@@ -176,4 +176,62 @@ describe("3D edge shaft", () => {
     expect(shaftGlow.parent).toBeNull();
     expect(arrowGlow.parent).toBeNull();
   });
+
+  it("updates glow uniforms without rebuilding unchanged geometry", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 3, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20);
+    const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
+    const shaftGeometry = shaftGlow.geometry;
+    const arrowGeometry = arrowGlow.geometry;
+    const shaftDispose = vi.spyOn(shaftGeometry, "dispose");
+    const arrowDispose = vi.spyOn(arrowGeometry, "dispose");
+
+    shaft.setGlowStyle([255, 0, 0], 0.4, 6, true);
+
+    expect(shaftGlow.geometry).toBe(shaftGeometry);
+    expect(arrowGlow.geometry).toBe(arrowGeometry);
+    expect(shaftDispose).not.toHaveBeenCalled();
+    expect(arrowDispose).not.toHaveBeenCalled();
+    expect(shaftGlow.material.uniforms.glowOpacity.value).toBe(0.4);
+    expect(arrowGlow.material.uniforms.glowOpacity.value).toBe(0.4);
+  });
+
+  it("rebuilds dashed glow geometry when rendered dash segments change", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 3, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20, 0, 0, [0, 0, 0, 80, 0, 0]);
+    const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const initialGeometry = shaftGlow.geometry;
+
+    shaft.update(start, end, null, 10, 20, 0, 0, [0, 0, 0, 120, 0, 0]);
+
+    expect(shaftGlow.geometry).not.toBe(initialGeometry);
+  });
+
+  it("extends the arrow halo when its spread increases", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 3, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20);
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
+    const initialX = arrowGlow.position.x;
+
+    shaft.setGlowStyle([59, 130, 246], 0.72, 10, true);
+
+    expect(arrowGlow.position.x).toBeLessThan(initialX);
+  });
+
+  it("restores the halo after a degenerate update", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 3, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20);
+    const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+
+    shaft.update(start, start, null, 10, 20);
+    expect(shaftGlow.visible).toBe(false);
+
+    shaft.update(start, end, null, 10, 20);
+    expect(shaftGlow.visible).toBe(true);
+  });
 });

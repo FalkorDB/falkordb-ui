@@ -46,7 +46,7 @@ export class NodeInstances {
         x: item.x,
         y: item.y,
         z: item.z,
-        scale: item.size * 1.05,
+        scale: item.outline.scale.x,
       }] : []),
       () => new THREE.MeshBasicMaterial({
         side: THREE.BackSide,

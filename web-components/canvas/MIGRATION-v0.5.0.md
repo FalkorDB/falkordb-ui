@@ -1,25 +1,32 @@
-# Migrate to Canvas 1.0.0
+# Migrate to Canvas 0.5.0
 
-Canvas 1.0.0 includes breaking API changes. It replaces the flat renderer API
+Canvas 0.5.0 includes breaking API changes. It replaces the flat renderer API
 with explicit mode groups and mode-specific namespaces. There are no deprecated
 aliases: update call sites and TypeScript imports before upgrading.
 
-## 1.0.0 release notes
+## 0.5.0 release notes
 
 - Shared configuration stays at the top level; dimension-specific options move
   under `twoD` and `threeD`.
+- Node stroke widths and link endpoint gap are shared root settings; the gap now
+  trims built-in links in both renderers.
 - Large-graph controls shared by both renderers use root `largeGraph`.
   `threeD.largeGraph` contains only the 3D caption limit and node instancing.
-- Glow settings are shared: move `twoD.nodeStyle.glow*` to `nodeStyle.glow*`.
+- Shared glow settings move to root `nodeStyle`; `twoD.nodeStyle.glowSteps`
+  remains 2D-only.
   The expansion glow default changes from blue to yellow (`[255, 234, 167]`),
   and `nodeStyle.selectedGlowColor` adds a persistent blue selection halo.
+  `nodeStyle.glowMaxOpacity` now defaults to `0.8` and controls the expansion
+  pulse's peak opacity as well as selected-halo strength.
+  The selected halo is suppressed while an expansion/collapse pulse is active,
+  then returns when the pulse expires.
 - 2D captions now default to `above` nodes. Set
   `twoD.nodeStyle.captionPosition: 'inside'` to keep the previous placement.
 - Mode-specific viewport, camera, graph-instance, and culling operations move
   to typed `canvas.twoD` / `canvas.threeD` namespaces.
 - Adds 3D camera save/restore, accurate frustum diagnostics, custom Three.js
   visuals with reference-counted resource ownership, world-unit dashed links,
-  and configurable unselected 3D link width.
+  and configurable selected and unselected 3D link widths.
 - `ForceGraphConfig` and the old flat mode-specific method/config names are
   removed; use `CanvasConfig` and the migration table below.
 
@@ -36,20 +43,30 @@ node-instancing options.
 ```typescript
 // Before
 canvas.setConfig({
-  nodeStyle: { fontFamily: 'SofiaSans', fontSize: 2 },
+  nodeStyle: {
+    fontFamily: 'SofiaSans',
+    fontSize: 2,
+    strokeWidthSelected: 1.5,
+    strokeWidthUnselected: 0.5,
+  },
   linkStyle: { edgeGap: 4 },
   interaction: { linkHitWidth: 12 },
   largeGraph: { enabled: true },
   linkLineDash: (link) => link.relationship === 'KNOWS' ? [8, 4] : [],
 });
 
-// After (Canvas 1.0.0)
+// After (Canvas 0.5.0)
 canvas.setConfig({
-  nodeStyle: { fontFamily: 'SofiaSans' }, // shared by both renderers
+  nodeStyle: {
+    fontFamily: 'SofiaSans',
+    captionFontSize: 6,
+    strokeWidthSelected: 1.5,
+    strokeWidthUnselected: 0.5,
+  }, // shared by both renderers
+  linkStyle: { edgeGap: 4 },
   largeGraph: { enabled: true },
   twoD: {
-    nodeStyle: { fontSize: 2 },
-    linkStyle: { edgeGap: 4 },
+    nodeStyle: { fontSize: 2 }, // inside 2D captions only
     interaction: { linkHitWidth: 12 },
     linkLineDash: (link) => link.relationship === 'KNOWS' ? [8, 4] : [],
   },
@@ -64,9 +81,22 @@ Move the following 2D-only settings into `twoD`:
 - Canvas-only fields of `nodeStyle`, `linkStyle`, and `interaction`
 - `linkLineDash` and custom Canvas `node` / `link` renderers
 
-Glow settings are shared between renderers and belong in top-level `nodeStyle`.
-For example, move `twoD.nodeStyle.glowColor` to `nodeStyle.glowColor` and set
-`nodeStyle.selectedGlowColor` to customize the persistent selection halo.
+The shared node strokes and link gap belong at the root:
+
+- Move `twoD.nodeStyle.strokeWidthSelected` and
+  `twoD.nodeStyle.strokeWidthUnselected` to `nodeStyle`.
+- Move `twoD.linkStyle.edgeGap` to `linkStyle.edgeGap`; the default gap of `2`
+  now trims built-in links in both dimensions.
+- Shared `glowDuration`, `glowSpread`, `glowColor`, and `glowMaxOpacity` belong
+  in root `nodeStyle`. `glowSteps` stays under `twoD.nodeStyle`, and
+  `selectedGlowColor` configures the shared selected-node halo.
+
+`twoD.nodeStyle.fontSize` and `textFillRatio` affect inside captions only;
+outside captions use the shared `nodeStyle.captionFontSize` (default `6`
+world units) in both dimensions. This replaces the old node-relative 3D label
+size, so 3D labels now have a consistent configurable size. Inside 2D captions
+retain their node-fit, wrapping, and two-line behavior. The 3D expansion pulse
+now keeps a fixed spread and fades like the 2D pulse.
 
 Shared font family/weight fields in `nodeStyle` and `linkStyle`, shared
 interaction settings, simulation, selection/dimming predicates, layout options,
@@ -82,17 +112,21 @@ under `threeD.largeGraph`. Three.js native frustum culling remains active even
 when the shared CPU-side optimizations are disabled.
 
 Other 3D-only configuration belongs under `threeD`: `nodeObject`, `linkObject`,
-`linkObjectPositionUpdate`, `linkDashPattern`, and `linkWidth`.
-`linkDashPattern` lengths and `linkWidth` are world units. A link-position
+`linkObjectPositionUpdate`, `linkDashPattern`, `linkWidth`, and
+`linkWidthSelected`. `linkDashPattern` lengths and both link widths are world
+units. A link-position
 update that would exceed 4096 rendered dash segments proportionally scales the
 dash and gap lengths, and coarsens curve tessellation as needed to stay within
 the cap. Canvas emits one warning per 3D renderer when it scales a pattern;
 dash overflow no longer throws during rendering. Unselected `linkWidth`
 defaults to `0`, preserving the native hairline; selected links remain thicker.
+`linkWidthSelected` is optional and, when unset, keeps the existing selected
+width scaling. 2D link width overrides remain under `twoD.linkStyle` and use
+screen pixels.
 
 ## Move mode operations into namespaces
 
-| Before | After (Canvas 1.0.0) |
+| Before | After (Canvas 0.5.0) |
 |---|---|
 | `canvas.getGraph()` | `canvas.twoD.getGraph()` or `canvas.threeD.getGraph()` |
 | `canvas.getViewport()` | `canvas.twoD.getViewport()` |
@@ -184,14 +218,14 @@ the caption limit is enabled. It traverses scene drawables and checks actual
 geometry/sprite bounds, including partial intersections; collect these
 diagnostics on demand rather than each animation frame. Three.js performs native frustum culling in addition to the Canvas's CPU-side
 bounds checks. Root `largeGraph.enabled` controls those CPU-side optimizations
-and the caption limit; disabling it does not disable native culling or remove
-nodes or links from the force simulation.
+only. `threeD.largeGraph.maxLabeledElements` controls the 3D caption limit.
+Disabling `largeGraph.enabled` does not disable native culling or remove nodes
+or links from the force simulation.
 
 ## Release
 
-This breaking API ships in the Canvas 1.0.0 major release. After PR #45 is
-merged, create a GitHub Release from the merged commit with the tag
-`canvas-v1.0.0`. The repository release workflow derives the
-package version from that tag and publishes `@falkordb/canvas`; do not manually
-edit the placeholder version in `package.json` or publish the package
-separately.
+This breaking API ships in the combined Canvas 0.5.0 release. Merge PR #45 and
+PR #46 before creating a GitHub Release from the merged commit with the tag
+`canvas-v0.5.0`. The repository release workflow derives the package version
+from that tag and publishes `@falkordb/canvas@0.5.0`; do not manually edit the
+placeholder version in `package.json` or publish the package separately.

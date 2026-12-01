@@ -106,16 +106,23 @@ export class LinkShaft extends THREE.Group {
       this.clearGlowMeshes();
       return;
     }
+    const needsGeometry = !this.glowVisible || this.glowSpread !== spread;
     this.glowColor = color;
     this.glowOpacity = opacity;
     this.glowSpread = spread;
     this.glowVisible = true;
+    if (needsGeometry && this.lastPath && this.lastPathValid) {
+      const length = this.lastPath.getLength();
+      this.glowArrowStart = this.lastArrowLength > 0
+        ? THREE.MathUtils.clamp(this.glowShaftEnd - spread / length, this.glowStart, 1)
+        : this.glowShaftEnd;
+    }
     this.ensureGlowMeshes();
     this.glowShaft!.visible = true;
     this.glowArrow!.visible = true;
     this.updateGlowMaterial(this.glowShaft!.material, this.width / 2);
     this.updateGlowMaterial(this.glowArrow!.material, this.glowArrowRadius);
-    this.updateGlowGeometry();
+    if (needsGeometry) this.updateGlowGeometry();
   }
 
   dispose() {
@@ -138,10 +145,19 @@ export class LinkShaft extends THREE.Group {
     glowDashSegments: number[] | null = null,
   ) {
     if (this.disposed) return;
-    this.glowDashSegments = glowDashSegments;
+    const dashSegmentsChanged = !this.sameDashSegments(this.glowDashSegments, glowDashSegments);
+    if (dashSegmentsChanged) this.glowDashSegments = glowDashSegments?.slice() ?? null;
     const path = curve ?? new THREE.LineCurve3(start, end);
     const length = path.getLength();
-    this.lastArrowLength = Math.max(0, arrowLength);
+    const nextArrowLength = Math.max(0, arrowLength);
+    const arrowLengthChanged = this.lastArrowLength !== nextArrowLength;
+    const previousGlowStart = this.glowStart;
+    const previousGlowShaftEnd = this.glowShaftEnd;
+    const previousGlowArrowStart = this.glowArrowStart;
+    const previousGlowArrowEnd = this.glowArrowEnd;
+    const previousCurved = this.lastCurved;
+    const previousPathValid = this.lastPathValid;
+    this.lastArrowLength = nextArrowLength;
     if (length <= 0) {
       this.lastPath = path;
       this.lastPathValid = false;
@@ -199,7 +215,19 @@ export class LinkShaft extends THREE.Group {
         this.shaft.geometry = geometry;
       }
     }
-    if (changed) this.updateGlowGeometry();
+    const clippingChanged = previousGlowStart !== this.glowStart ||
+      previousGlowShaftEnd !== this.glowShaftEnd ||
+      previousGlowArrowStart !== this.glowArrowStart ||
+      previousGlowArrowEnd !== this.glowArrowEnd ||
+      previousCurved !== this.lastCurved ||
+      previousPathValid !== this.lastPathValid;
+    if (changed || dashSegmentsChanged || arrowLengthChanged || clippingChanged) this.updateGlowGeometry();
+  }
+
+  private sameDashSegments(current: number[] | null, next: number[] | null) {
+    if (current === next) return true;
+    if (!current || !next || current.length !== next.length) return false;
+    return current.every((segment, index) => segment === next[index]);
   }
 
   private get glowArrowRadius() {
