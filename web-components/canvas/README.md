@@ -226,10 +226,10 @@ remain shared.
 | `twoD.nodeStyle.captionGap` | `1` | Non-negative, finite gap in world units from the node border to an outside caption in 2D. Invalid values throw `RangeError` |
 | `nodeStyle.selectedGlowColor` | `[59, 130, 246]` | Persistent selected-node halo color as `[r, g, b]` |
 | `nodeStyle.selectedGlowOpacity` | `0.8` | Persistent selected-node halo opacity (0–1) |
-| `nodeStyle.selectedGlowSpread` | `12` | Selected-node halo spread (2D pixels / 3D world units) |
+| `nodeStyle.selectedGlowSpread` | `12` | Selected-node halo spread (legacy 2D graph-space footprint converted at current zoom; 3D world units) |
 | `nodeStyle.expansionGlow.color` | `[255, 234, 167]` | Expansion/collapse pulse color as `[r, g, b]` |
 | `nodeStyle.expansionGlow.opacity` | `0.9` | Expansion/collapse pulse peak opacity (0–1) |
-| `nodeStyle.expansionGlow.spread` | `10` | Expansion/collapse pulse spread (2D pixels / 3D world units) |
+| `nodeStyle.expansionGlow.spread` | `10` | Expansion/collapse pulse spread (2D graph-space footprint converted at current zoom; 3D world units) |
 | `nodeStyle.expansionGlow.spreadScale` | `0.9` | Scale (0–1) applied to the expansion pulse spread |
 | `nodeStyle.expansionGlow.duration` | `10000` | Expansion/collapse pulse duration in milliseconds |
 
@@ -247,7 +247,7 @@ and returns after the pulse expires; the node's selected border remains visible.
 | `edgeGap` | `2` | Shared gap between link endpoints and node borders, in graph/world units |
 | `selectedGlowColor` | `[59, 130, 246]` | Persistent selected/hovered link and arrowhead halo color as `[r, g, b]` |
 | `selectedGlowOpacity` | `0.8` | Persistent selected/hovered link and arrowhead halo opacity (0–1) |
-| `selectedGlowSpread` | `6` | Selected/hovered link and arrowhead halo spread (2D pixels / 3D world units) |
+| `selectedGlowSpread` | `6` | Selected/hovered link and arrowhead halo spread (legacy 2D graph-space footprint converted at current zoom; 3D world units) |
 | `twoD.linkStyle.arrowWidthRatio` | `1.6` | 2D arrow width-to-height ratio |
 | `twoD.linkStyle.arrowNotchRatio` | `0.2` | 2D arrow notch depth ratio |
 | `twoD.linkStyle.selfLoopCurveFactor` | `11.67` | 2D self-loop curve factor |

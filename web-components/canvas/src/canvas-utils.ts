@@ -66,6 +66,13 @@ export function getSelectedNodeOutlineRadius(
   return (nodeSize * 1.2 + selectedGlowSpread * 1.25) * 1.1;
 }
 
+// Calibrated against the old ring footprint at zoom 1 and 1.43.
+const TWO_D_GLOW_BLUR_CALIBRATION = 0.87;
+
+export function get2DGlowBlur(legacySpread: number, zoom: number): number {
+  return legacySpread * zoom * TWO_D_GLOW_BLUR_CALIBRATION;
+}
+
 type NodePair = [number, number];
 
 function getPairIds(source: number, target: number): NodePair {

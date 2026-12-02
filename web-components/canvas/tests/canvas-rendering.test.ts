@@ -7,6 +7,7 @@ import {
 vi.mock("force-graph", async () => import("./mocks/force-graph"));
 
 import "../src/canvas";
+import * as canvasUtils from "../src/canvas-utils";
 import type { CanvasTestElement } from "./test-types";
 
 type CanvasElement = CanvasTestElement;
@@ -161,6 +162,16 @@ function setupInstanceDimensions(instance: ReturnType<typeof getLastInstance>, w
     return instance;
   };
 }
+
+describe("2D glow blur conversion", () => {
+  it.each([0.5, 1, 1.43])("converts legacy spread to zoom-scaled blur at zoom %s", (zoom) => {
+    const get2DGlowBlur = Reflect.get(canvasUtils, "get2DGlowBlur");
+    expect(get2DGlowBlur).toBeTypeOf("function");
+    if (typeof get2DGlowBlur !== "function") return;
+
+    expect(get2DGlowBlur(18.88, zoom)).toBeCloseTo(18.88 * zoom * 0.87);
+  });
+});
 
 describe("node rendering", () => {
   afterEach(() => {
@@ -694,7 +705,7 @@ describe("node rendering", () => {
     expect(() => canvas.setConfig({ twoD: { nodeStyle: { captionGap } } })).toThrow(RangeError);
   });
 
-  it("draws one shadowed outline for the configured node glow", () => {
+  it("draws one shadowed outline using the zoom-scaled legacy node footprint", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       width: 800,
@@ -702,7 +713,8 @@ describe("node rendering", () => {
       nodeStyle: {
         selectedGlowColor: [255, 0, 0],
         selectedGlowOpacity: 0.6,
-        selectedGlowSpread: 5,
+        selectedGlowSpread: 12,
+        strokeWidthSelected: 1,
       },
       isNodeSelected: () => true,
     });
@@ -714,17 +726,22 @@ describe("node rendering", () => {
     const instance = getLastInstance();
     const graphData = canvas.getGraphData();
     const node = graphData.nodes[0];
+    node.size = 9;
     node.x = 0;
     node.y = 0;
     node.expand = [false, new Date(0)];
-    instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
+    instance.callbacks.onZoom?.({ k: 1.43, x: 0, y: 0 });
 
     const ctx = createCtxSpy();
     const effects = observeDrawEffects(ctx);
     instance.callbacks.nodeCanvasObject!(node, ctx);
 
     expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toEqual([
-      { shadowColor: "rgba(255, 0, 0, 0.6)", shadowBlur: 5, lineDash: [] },
+      {
+        shadowColor: "rgba(255, 0, 0, 0.6)",
+        shadowBlur: ((9 * 1.2 + 12 * 1.25) * 1.1 - (9 + 1 / 2)) * 1.43 * 0.87,
+        lineDash: [],
+      },
     ]);
   });
 
@@ -755,7 +772,7 @@ describe("node rendering", () => {
     expect(glowStrokes[0].shadowColor.startsWith("rgba(255, 234, 167,")).toBe(true);
     expect(Number(glowStrokes[0].shadowColor.slice(glowStrokes[0].shadowColor.lastIndexOf(",") + 1, -1))).toBeCloseTo(0.9, 3);
     expect(glowStrokes[0].lineDash).toEqual([]);
-    expect(glowStrokes[0].shadowBlur).toBeCloseTo(9.6);
+    expect(glowStrokes[0].shadowBlur).toBeCloseTo(12 * 0.8 * 0.87);
   });
 
   it("does not multiply node glow into concentric outline rings", () => {
@@ -1072,7 +1089,7 @@ describe("node rendering", () => {
     const effects = observeDrawEffects(ctx);
     instance.callbacks.nodeCanvasObject!(node, ctx);
 
-    expect(effects.strokes.some((effect) => effect.shadowBlur === 12)).toBe(true);
+    expect(effects.strokes.some((effect) => effect.shadowBlur === ((20 * 1.2 + 12 * 1.25) * 1.1 - (20 + 0.5)) * 0.87)).toBe(true);
   });
 
   it("resolves caption from captionsKeys with fuzzy match", () => {
@@ -1642,7 +1659,7 @@ describe("link rendering", () => {
     expect(selectedCtx.lineCap).toBe("butt");
   });
 
-  it("uses one configured shadow for the curved dashed link shaft and its arrow", () => {
+  it("uses zoom-scaled shadow for the curved dashed link shaft and its arrow", () => {
     const selectedGlowOpacity = 0.72;
     const selectedGlowSpread = 6;
     const canvas = createCanvas();
@@ -1677,7 +1694,7 @@ describe("link rendering", () => {
     link.source.y = 0;
     link.target.x = 50;
     link.target.y = 0;
-    instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
+    instance.callbacks.onZoom?.({ k: 1.43, x: 0, y: 0 });
 
     const ctx = createCtxSpy();
     ctx.globalAlpha = 0.37;
@@ -1686,15 +1703,16 @@ describe("link rendering", () => {
     ctx.setLineDash([2, 3]);
     ctx.transform = "original";
     const effects = observeDrawEffects(ctx);
-    instance.callbacks.linkCanvasObject!(link, ctx, 1);
+    instance.callbacks.linkCanvasObject!(link, ctx, 1.43);
 
     const shadowedShaft = effects.strokes.filter(effect => effect.shadowColor === "rgba(4, 5, 6, 0.72)");
     const shadowedArrow = effects.fills.filter(effect => effect.shadowColor === "rgba(4, 5, 6, 0.72)");
+    const expectedBlur = selectedGlowSpread * 1.43 * 0.87;
     expect(shadowedShaft).toEqual([
-      { shadowColor: "rgba(4, 5, 6, 0.72)", shadowBlur: selectedGlowSpread, lineDash: [4, 2] },
+      { shadowColor: "rgba(4, 5, 6, 0.72)", shadowBlur: expectedBlur, lineDash: [4, 2] },
     ]);
     expect(shadowedArrow).toEqual([
-      { shadowColor: "rgba(4, 5, 6, 0.72)", shadowBlur: selectedGlowSpread, lineDash: [] },
+      { shadowColor: "rgba(4, 5, 6, 0.72)", shadowBlur: expectedBlur, lineDash: [] },
     ]);
     expect(ctx.globalAlpha).toBe(0.37);
     expect(ctx.shadowColor).toBe("rgba(9, 8, 7, 0.3)");
@@ -1780,10 +1798,10 @@ describe("link rendering", () => {
     instance.callbacks.linkCanvasObject!(link, ctx, 1);
 
     expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toEqual([
-      { shadowColor: "rgba(59, 130, 246, 0.72)", shadowBlur: spread, lineDash: [] },
+      { shadowColor: "rgba(59, 130, 246, 0.72)", shadowBlur: spread * 0.87, lineDash: [] },
     ]);
     expect(effects.fills.filter(effect => effect.shadowBlur > 0)).toEqual([
-      { shadowColor: "rgba(59, 130, 246, 0.72)", shadowBlur: spread, lineDash: [] },
+      { shadowColor: "rgba(59, 130, 246, 0.72)", shadowBlur: spread * 0.87, lineDash: [] },
     ]);
     canvas.remove();
   });

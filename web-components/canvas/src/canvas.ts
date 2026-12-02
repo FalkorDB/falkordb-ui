@@ -32,6 +32,7 @@ import {
   DEFAULT_CANVAS_BACKGROUND,
   DEFAULT_CANVAS_FOREGROUND,
   getContrastTextColor,
+  get2DGlowBlur,
   getNodeDisplayText,
   graphDataToData,
   LINK_DISTANCE,
@@ -2234,13 +2235,13 @@ class FalkorDBCanvas extends HTMLElement {
     const drawGlow = (
       color: [number, number, number],
       opacity: number,
-      spread: number,
+      blur: number,
     ) => {
-      if (spread <= 0 || opacity <= 0) return;
+      if (blur <= 0 || opacity <= 0) return;
       ctx.save();
       const [gr, gg, gb] = color;
       ctx.shadowColor = `rgba(${gr}, ${gg}, ${gb}, ${opacity})`;
-      ctx.shadowBlur = spread;
+      ctx.shadowBlur = blur;
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 0;
       ctx.strokeStyle = `rgb(${gr}, ${gg}, ${gb})`;
@@ -2250,7 +2251,8 @@ class FalkorDBCanvas extends HTMLElement {
     };
 
     if (isSelected && !expansionGlowActive && selectedGlowSpread > 0 && selectedGlowOpacity > 0) {
-      drawGlow(selectedGlowColor, selectedGlowOpacity, selectedGlowSpread);
+      const selectedGlowExtent = getSelectedNodeOutlineRadius(node.size, selectedGlowSpread, selectedGlowOpacity) - radius;
+      drawGlow(selectedGlowColor, selectedGlowOpacity, get2DGlowBlur(selectedGlowExtent, this.cullingZoom));
     }
 
     // Draw glow after expand/collapse state change
@@ -2259,7 +2261,7 @@ class FalkorDBCanvas extends HTMLElement {
       drawGlow(
         expansionGlow.color,
         expansionGlow.opacity * (1 - progress),
-        expansionGlowSpread,
+        get2DGlowBlur(expansionGlowSpread, this.cullingZoom),
       );
       this.scheduleGlowRender(node.id, Math.min(100, glowDuration - expandAge));
     }
@@ -2429,7 +2431,7 @@ class FalkorDBCanvas extends HTMLElement {
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.shadowColor = glowColor;
-    ctx.shadowBlur = selectedGlowSpread;
+    ctx.shadowBlur = get2DGlowBlur(selectedGlowSpread, globalScale);
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
     ctx.strokeStyle = `rgb(${red}, ${green}, ${blue})`;
@@ -2472,6 +2474,7 @@ class FalkorDBCanvas extends HTMLElement {
     ctx: CanvasRenderingContext2D,
     arrow: LinkArrow,
     isSelected: boolean,
+    globalScale: number,
   ) {
     const { selectedGlowColor, selectedGlowOpacity, selectedGlowSpread } = this.config.linkStyle;
     if (!isSelected || selectedGlowOpacity <= 0 || selectedGlowSpread <= 0) return;
@@ -2479,7 +2482,7 @@ class FalkorDBCanvas extends HTMLElement {
     const [red, green, blue] = selectedGlowColor;
     ctx.save();
     ctx.shadowColor = `rgba(${red}, ${green}, ${blue}, ${selectedGlowOpacity})`;
-    ctx.shadowBlur = selectedGlowSpread;
+    ctx.shadowBlur = get2DGlowBlur(selectedGlowSpread, globalScale);
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
     ctx.fillStyle = `rgb(${red}, ${green}, ${blue})`;
@@ -2816,7 +2819,7 @@ class FalkorDBCanvas extends HTMLElement {
 
     // Draw arrowhead last so it always appears on top of the label background.
     if (pendingArrow) {
-      this.strokeSelectedLinkArrowGlow(ctx, pendingArrow, isLinkSelected);
+      this.strokeSelectedLinkArrowGlow(ctx, pendingArrow, isLinkSelected, globalScale);
       ctx.fillStyle = link.color;
       this.traceLinkArrow(ctx, pendingArrow);
       ctx.fill();
