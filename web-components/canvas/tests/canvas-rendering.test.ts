@@ -12,6 +12,8 @@ import type { CanvasTestElement } from "./test-types";
 
 type CanvasElement = CanvasTestElement;
 
+const TWO_D_GLOW_BLUR_SCALE = 3.29;
+
 function createCtxSpy() {
   let lineDash: number[] = [];
   const stateStack: Array<Record<string, unknown>> = [];
@@ -169,7 +171,7 @@ describe("2D glow blur conversion", () => {
     expect(get2DGlowBlur).toBeTypeOf("function");
     if (typeof get2DGlowBlur !== "function") return;
 
-    expect(get2DGlowBlur(18.88, zoom)).toBeCloseTo(18.88 * zoom * 0.87);
+    expect(get2DGlowBlur(18.88, zoom)).toBeCloseTo(18.88 * zoom * TWO_D_GLOW_BLUR_SCALE);
   });
 });
 
@@ -739,7 +741,7 @@ describe("node rendering", () => {
     expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toEqual([
       {
         shadowColor: "rgba(255, 0, 0, 0.6)",
-        shadowBlur: ((9 * 1.2 + 12 * 1.25) * 1.1 - (9 + 1 / 2)) * 1.43 * 0.87,
+        shadowBlur: ((9 * 1.2 + 12 * 1.25) * 1.1 - (9 + 1 / 2)) * 1.43 * TWO_D_GLOW_BLUR_SCALE,
         lineDash: [],
       },
     ]);
@@ -772,7 +774,7 @@ describe("node rendering", () => {
     expect(glowStrokes[0].shadowColor.startsWith("rgba(255, 234, 167,")).toBe(true);
     expect(Number(glowStrokes[0].shadowColor.slice(glowStrokes[0].shadowColor.lastIndexOf(",") + 1, -1))).toBeCloseTo(0.9, 3);
     expect(glowStrokes[0].lineDash).toEqual([]);
-    expect(glowStrokes[0].shadowBlur).toBeCloseTo(12 * 0.8 * 0.87);
+    expect(glowStrokes[0].shadowBlur).toBeCloseTo(12 * 0.8 * TWO_D_GLOW_BLUR_SCALE);
   });
 
   it("does not multiply node glow into concentric outline rings", () => {
@@ -1089,7 +1091,7 @@ describe("node rendering", () => {
     const effects = observeDrawEffects(ctx);
     instance.callbacks.nodeCanvasObject!(node, ctx);
 
-    expect(effects.strokes.some((effect) => effect.shadowBlur === ((20 * 1.2 + 12 * 1.25) * 1.1 - (20 + 0.5)) * 0.87)).toBe(true);
+    expect(effects.strokes.some((effect) => effect.shadowBlur === ((20 * 1.2 + 12 * 1.25) * 1.1 - (20 + 0.5)) * TWO_D_GLOW_BLUR_SCALE)).toBe(true);
   });
 
   it("resolves caption from captionsKeys with fuzzy match", () => {
@@ -1707,7 +1709,7 @@ describe("link rendering", () => {
 
     const shadowedShaft = effects.strokes.filter(effect => effect.shadowColor === "rgba(4, 5, 6, 0.72)");
     const shadowedArrow = effects.fills.filter(effect => effect.shadowColor === "rgba(4, 5, 6, 0.72)");
-    const expectedBlur = selectedGlowSpread * 1.43 * 0.87;
+    const expectedBlur = selectedGlowSpread * 1.43 * TWO_D_GLOW_BLUR_SCALE;
     expect(shadowedShaft).toEqual([
       { shadowColor: "rgba(4, 5, 6, 0.72)", shadowBlur: expectedBlur, lineDash: [4, 2] },
     ]);
@@ -1798,10 +1800,10 @@ describe("link rendering", () => {
     instance.callbacks.linkCanvasObject!(link, ctx, 1);
 
     expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toEqual([
-      { shadowColor: "rgba(59, 130, 246, 0.72)", shadowBlur: spread * 0.87, lineDash: [] },
+      { shadowColor: "rgba(59, 130, 246, 0.72)", shadowBlur: spread * TWO_D_GLOW_BLUR_SCALE, lineDash: [] },
     ]);
     expect(effects.fills.filter(effect => effect.shadowBlur > 0)).toEqual([
-      { shadowColor: "rgba(59, 130, 246, 0.72)", shadowBlur: spread * 0.87, lineDash: [] },
+      { shadowColor: "rgba(59, 130, 246, 0.72)", shadowBlur: spread * TWO_D_GLOW_BLUR_SCALE, lineDash: [] },
     ]);
     canvas.remove();
   });
