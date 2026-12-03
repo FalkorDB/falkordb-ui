@@ -8,6 +8,7 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
       glowColor: { value: new THREE.Color() },
       glowOpacity: { value: 0 },
       glowVisibilityFloor: { value: 0 },
+      glowMaskCore: { value: 0 },
       glowFalloffExponent: { value: 2 },
       borderCoreThreshold: { value: 0.5 },
       bodyFacingThreshold: { value: 0 },
@@ -31,6 +32,7 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
       uniform vec3 glowColor;
       uniform float glowOpacity;
       uniform float glowVisibilityFloor;
+      uniform float glowMaskCore;
       uniform float glowFalloffExponent;
       uniform float borderCoreThreshold;
       uniform float bodyFacingThreshold;
@@ -55,7 +57,8 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
         float glowBand = squareShape > 0.5
           ? 1.0 - smoothstep(0.0, bodyThreshold, facing)
           : pow(1.0 - glowT, glowFalloffExponent);
-        glowBand = max(glowBand, glowVisibilityFloor);
+        glowBand = mix(glowVisibilityFloor, 1.0, glowBand);
+        if (glowMaskCore > 0.5 && squareShape < 0.5 && facing > bodyThreshold) glowBand = 0.0;
         float borderCore = step(borderCoreThreshold, borderBand);
         float alpha = max(borderOpacity * borderCore, glowOpacity * glowBand);
         vec3 color = mix(glowColor, borderColor, borderCore);

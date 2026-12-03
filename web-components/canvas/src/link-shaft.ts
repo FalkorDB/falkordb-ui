@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createGlowMaterial } from "./glow-material.js";
 
+const GLOW_RADIAL_SEGMENTS = 32;
+
 class TrimmedCurve extends THREE.Curve<THREE.Vector3> {
   constructor(private readonly curve: THREE.Curve<THREE.Vector3>, private readonly start: number, private readonly end: number) {
     super();
@@ -249,7 +251,7 @@ export class LinkShaft extends THREE.Group {
   }
 
   private createGlowMesh(name: string) {
-    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), createGlowMaterial(THREE.DoubleSide));
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), createGlowMaterial(THREE.BackSide));
     mesh.name = name;
     mesh.renderOrder = -1;
     mesh.visible = false;
@@ -273,7 +275,8 @@ export class LinkShaft extends THREE.Group {
     material.uniforms.glowOpacity.value = this.glowOpacity;
     material.uniforms.borderColor.value.copy(material.uniforms.glowColor.value);
     material.uniforms.borderOpacity.value = 0;
-    material.uniforms.glowVisibilityFloor.value = 0.12;
+    material.uniforms.glowVisibilityFloor.value = 0.04;
+    material.uniforms.glowMaskCore.value = 1;
     const outerRadius = coreRadius + this.glowSpread;
     const coreRadiusRatio = outerRadius > 0 ? Math.min(1, coreRadius / outerRadius) : 0;
     material.uniforms.bodyFacingThreshold.value = Math.sqrt(1 - coreRadiusRatio ** 2);
@@ -321,7 +324,7 @@ export class LinkShaft extends THREE.Group {
     this.arrowRotation.setFromUnitVectors(new THREE.Vector3(0, 0, 1), this.arrowDirection);
     this.arrowCenter.copy(arrowStart).add(arrowEnd).multiplyScalar(0.5);
     this.arrowCenter.addScaledVector(this.arrowDirection, this.glowSpread / 2);
-    const geometry = new THREE.ConeGeometry(this.glowArrowRadius + this.glowSpread, arrowLength, 12);
+    const geometry = new THREE.ConeGeometry(this.glowArrowRadius + this.glowSpread, arrowLength, GLOW_RADIAL_SEGMENTS);
     geometry.rotateX(Math.PI / 2);
     this.glowArrow.geometry.dispose();
     this.glowArrow.geometry = geometry;
@@ -331,92 +334,167 @@ export class LinkShaft extends THREE.Group {
 
   private createSolidGlowGeometry() {
     const shaftCurve = new TrimmedCurve(this.lastPath!, this.glowStart, this.glowShaftEnd);
-    const start = this.lastPath!.getPoint(this.glowStart);
     const radius = this.width / 2 + this.glowSpread;
-    const tube = new THREE.TubeGeometry(shaftCurve, this.lastCurved ? 30 : 1, radius, 12, false);
-    const cap = this.createGlowCap(start, radius);
-    tube.deleteAttribute("uv");
-    cap.deleteAttribute("uv");
-    return this.mergeGlowGeometries([tube, cap]);
+    return this.createCapsuleGeometry(shaftCurve, radius, radius, radius, this.lastCurved ? 30 : 1);
   }
 
   private createDashedGlowGeometry(segments: number[]) {
-    const preparedSegments: Array<{
+    const dashes: Array<{
+      path: THREE.CurvePath<THREE.Vector3>;
       start: THREE.Vector3;
       end: THREE.Vector3;
-      radialA: THREE.Vector3;
-      radialB: THREE.Vector3;
+      segmentCount: number;
     }> = [];
     for (let index = 0; index < segments.length; index += 6) {
       const start = new THREE.Vector3(segments[index], segments[index + 1], segments[index + 2]);
       const end = new THREE.Vector3(segments[index + 3], segments[index + 4], segments[index + 5]);
-      const direction = new THREE.Vector3().subVectors(end, start);
-      if (direction.lengthSq() === 0) continue;
-      direction.normalize();
-      const reference = Math.abs(direction.y) < 0.9
-        ? new THREE.Vector3(0, 1, 0)
-        : new THREE.Vector3(1, 0, 0);
-      const radialA = new THREE.Vector3().crossVectors(direction, reference).normalize();
-      const radialB = new THREE.Vector3().crossVectors(direction, radialA).normalize();
-      preparedSegments.push({ start, end, radialA, radialB });
+      if (start.distanceToSquared(end) === 0) continue;
+      const previousDash = dashes[dashes.length - 1];
+      if (previousDash && previousDash.end.distanceToSquared(start) <= 1e-10) {
+        previousDash.path.add(new THREE.LineCurve3(previousDash.end, end));
+        previousDash.end = end;
+        previousDash.segmentCount++;
+      } else {
+        const path = new THREE.CurvePath<THREE.Vector3>();
+        path.add(new THREE.LineCurve3(start, end));
+        dashes.push({ path, start, end, segmentCount: 1 });
+      }
     }
 
-    if (preparedSegments.length === 0) return new THREE.BufferGeometry();
+    if (dashes.length === 0) return new THREE.BufferGeometry();
     const radius = this.width / 2 + this.glowSpread;
-    const geometry = this.createDashedGlowSegmentGeometry(preparedSegments, radius);
-    const cap = this.createGlowCap(preparedSegments[0].start, radius);
-    cap.deleteAttribute("uv");
-    return this.mergeGlowGeometries([geometry, cap]);
+    const geometries = dashes.map((dash, index) => {
+      const previousGap = index === 0
+        ? radius
+        : Math.max(0, dash.start.distanceTo(dashes[index - 1].end));
+      const nextGap = index === dashes.length - 1
+        ? radius
+        : Math.max(0, dash.end.distanceTo(dashes[index + 1].start));
+      const startCapLength = index === 0 ? radius : Math.min(radius, previousGap / 4);
+      const endCapLength = index === dashes.length - 1 ? radius : Math.min(radius, nextGap / 4);
+      return this.createCapsuleGeometry(dash.path, radius, startCapLength, endCapLength, dash.segmentCount);
+    });
+    return geometries.length === 1 ? geometries[0] : this.mergeGlowGeometries(geometries);
   }
 
-  private createDashedGlowSegmentGeometry(
-    segments: Array<{
-      start: THREE.Vector3;
-      end: THREE.Vector3;
-      radialA: THREE.Vector3;
-      radialB: THREE.Vector3;
-    }>,
+  private createCapsuleGeometry(
+    path: THREE.Curve<THREE.Vector3>,
     radius: number,
+    startCapLength: number,
+    endCapLength: number,
+    tubularSegments: number,
   ) {
-    const radialSegments = 12;
-    const verticesPerSegment = (radialSegments + 1) * 2;
-    const indicesPerSegment = radialSegments * 6;
-    const positions = new Float32Array(segments.length * verticesPerSegment * 3);
-    const normals = new Float32Array(segments.length * verticesPerSegment * 3);
-    const indices = new Uint32Array(segments.length * indicesPerSegment);
+    const radialSegments = GLOW_RADIAL_SEGMENTS;
+    const hemisphereSegments = 4;
+    const frames = path.computeFrenetFrames(tubularSegments, false);
+    const rings: Array<{
+      center: THREE.Vector3;
+      tangent: THREE.Vector3;
+      normal: THREE.Vector3;
+      binormal: THREE.Vector3;
+      radiusScale: number;
+      axialOffset: number;
+      axialNormal: number;
+      radialNormal: number;
+    }> = [];
+    const start = path.getPointAt(0);
+    const end = path.getPointAt(1);
+
+    const addTubeRing = (index: number, center: THREE.Vector3) => {
+      rings.push({
+        center,
+        tangent: frames.tangents[index],
+        normal: frames.normals[index],
+        binormal: frames.binormals[index],
+        radiusScale: 1,
+        axialOffset: 0,
+        axialNormal: 0,
+        radialNormal: 1,
+      });
+    };
+
+    if (startCapLength > 0) {
+      for (let step = 0; step <= hemisphereSegments; step++) {
+        const angle = step * Math.PI / (2 * hemisphereSegments);
+        rings.push({
+          center: start,
+          tangent: frames.tangents[0],
+          normal: frames.normals[0],
+          binormal: frames.binormals[0],
+          radiusScale: Math.sin(angle),
+          axialOffset: -startCapLength * Math.cos(angle),
+          axialNormal: -Math.cos(angle) / startCapLength,
+          radialNormal: Math.sin(angle) / radius,
+        });
+      }
+    } else {
+      addTubeRing(0, start);
+    }
+
+    for (let index = 1; index <= tubularSegments; index++) {
+      addTubeRing(index, path.getPointAt(index / tubularSegments));
+    }
+
+    if (endCapLength > 0) {
+      for (let step = 1; step <= hemisphereSegments; step++) {
+        const angle = Math.PI / 2 - step * Math.PI / (2 * hemisphereSegments);
+        rings.push({
+          center: end,
+          tangent: frames.tangents[tubularSegments],
+          normal: frames.normals[tubularSegments],
+          binormal: frames.binormals[tubularSegments],
+          radiusScale: Math.sin(angle),
+          axialOffset: endCapLength * Math.cos(angle),
+          axialNormal: Math.cos(angle) / endCapLength,
+          radialNormal: Math.sin(angle) / radius,
+        });
+      }
+    }
+
+    const verticesPerRing = radialSegments + 1;
+    const positions = new Float32Array(rings.length * verticesPerRing * 3);
+    const normals = new Float32Array(rings.length * verticesPerRing * 3);
+    const indices = new Uint32Array((rings.length - 1) * radialSegments * 6);
     let indexOffset = 0;
 
-    segments.forEach(({ start, end, radialA, radialB }, segmentIndex) => {
-      const vertexBase = segmentIndex * verticesPerSegment;
-      for (let ring = 0; ring < 2; ring++) {
-        const center = ring === 0 ? start : end;
-        for (let radialIndex = 0; radialIndex <= radialSegments; radialIndex++) {
-          const angle = 2 * Math.PI * radialIndex / radialSegments;
-          const vertex = vertexBase + ring * (radialSegments + 1) + radialIndex;
-          const offset = vertex * 3;
-          const normalX = radialA.x * Math.cos(angle) + radialB.x * Math.sin(angle);
-          const normalY = radialA.y * Math.cos(angle) + radialB.y * Math.sin(angle);
-          const normalZ = radialA.z * Math.cos(angle) + radialB.z * Math.sin(angle);
-          positions[offset] = center.x + radius * normalX;
-          positions[offset + 1] = center.y + radius * normalY;
-          positions[offset + 2] = center.z + radius * normalZ;
-          normals[offset] = normalX;
-          normals[offset + 1] = normalY;
-          normals[offset + 2] = normalZ;
-        }
-      }
-
-      for (let radialIndex = 0; radialIndex < radialSegments; radialIndex++) {
-        const startVertex = vertexBase + radialIndex;
-        const endVertex = vertexBase + radialSegments + 1 + radialIndex;
-        indices[indexOffset++] = startVertex;
-        indices[indexOffset++] = startVertex + 1;
-        indices[indexOffset++] = endVertex;
-        indices[indexOffset++] = startVertex + 1;
-        indices[indexOffset++] = endVertex + 1;
-        indices[indexOffset++] = endVertex;
+    rings.forEach((ring, ringIndex) => {
+      const vertexBase = ringIndex * verticesPerRing;
+      for (let radialIndex = 0; radialIndex <= radialSegments; radialIndex++) {
+        const angle = 2 * Math.PI * radialIndex / radialSegments;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const radialX = ring.normal.x * cos + ring.binormal.x * sin;
+        const radialY = ring.normal.y * cos + ring.binormal.y * sin;
+        const radialZ = ring.normal.z * cos + ring.binormal.z * sin;
+        const vertex = vertexBase + radialIndex;
+        const offset = vertex * 3;
+        positions[offset] = ring.center.x + ring.tangent.x * ring.axialOffset + radius * ring.radiusScale * radialX;
+        positions[offset + 1] = ring.center.y + ring.tangent.y * ring.axialOffset + radius * ring.radiusScale * radialY;
+        positions[offset + 2] = ring.center.z + ring.tangent.z * ring.axialOffset + radius * ring.radiusScale * radialZ;
+        const normalX = ring.tangent.x * ring.axialNormal + radialX * ring.radialNormal;
+        const normalY = ring.tangent.y * ring.axialNormal + radialY * ring.radialNormal;
+        const normalZ = ring.tangent.z * ring.axialNormal + radialZ * ring.radialNormal;
+        const normalLength = Math.sqrt(normalX * normalX + normalY * normalY + normalZ * normalZ);
+        normals[offset] = normalX / normalLength;
+        normals[offset + 1] = normalY / normalLength;
+        normals[offset + 2] = normalZ / normalLength;
       }
     });
+
+    for (let ring = 0; ring < rings.length - 1; ring++) {
+      const firstRing = ring * verticesPerRing;
+      const secondRing = firstRing + verticesPerRing;
+      for (let radial = 0; radial < radialSegments; radial++) {
+        const first = firstRing + radial;
+        const second = secondRing + radial;
+        indices[indexOffset++] = first;
+        indices[indexOffset++] = first + 1;
+        indices[indexOffset++] = second;
+        indices[indexOffset++] = first + 1;
+        indices[indexOffset++] = second + 1;
+        indices[indexOffset++] = second;
+      }
+    }
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -425,12 +503,6 @@ export class LinkShaft extends THREE.Group {
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     return geometry;
-  }
-
-  private createGlowCap(position: THREE.Vector3, radius: number) {
-    const cap = new THREE.SphereGeometry(Math.max(0, radius), 12, 8);
-    cap.translate(position.x, position.y, position.z);
-    return cap;
   }
 
   private mergeGlowGeometries(geometries: THREE.BufferGeometry[]) {
