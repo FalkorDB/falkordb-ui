@@ -41,8 +41,12 @@ export const DEFAULT_CANVAS_FOREGROUND = '#1A1A1A';
 
 /** Default link distance between connected nodes (world units) */
 export const LINK_DISTANCE = 45;
-/** Default node circle radius (world units) */
+/** Default circle/sphere radius or half the square/cube side length (world units). */
 export const NODE_SIZE = 9;
+/** Selected border width is a small fraction of node size in 3D. */
+export const SELECTED_BORDER_SCALE = 1.05;
+/** Both renderers use the same normalized selected-halo envelope and opacity. */
+export const SELECTED_GLOW_OPACITY_SCALE = 0.9;
 /** Default link line width, in screen pixels (divided by globalScale so it stays constant while zooming) */
 export const LINK_WIDTH = 1;
 /** Default link label font size (world units — scales with zoom) */
@@ -50,6 +54,24 @@ export const LINK_FONT_SIZE = 6;
 /** Default link arrowhead length (world units — scales with zoom) */
 export const ARROW_SIZE = 8;
 const DEFAULT_LINK_CURVE_MULTIPLIER = 0.4;
+
+export function getSelectedNodeOutlineRadius(
+  nodeSize: number,
+  selectedGlowSpread: number,
+  selectedGlowOpacity: number,
+): number {
+  if (selectedGlowSpread <= 0 || selectedGlowOpacity <= 0) {
+    return nodeSize * SELECTED_BORDER_SCALE;
+  }
+  return (nodeSize * 1.2 + selectedGlowSpread * 1.25) * 1.1;
+}
+
+// Matched the measured 2D and 3D halo widths (9px vs 34px at zoom 1.43).
+const TWO_D_GLOW_BLUR_CALIBRATION = 3.29;
+
+export function get2DGlowBlur(legacySpread: number, zoom: number): number {
+  return legacySpread * zoom * TWO_D_GLOW_BLUR_CALIBRATION;
+}
 
 type NodePair = [number, number];
 
@@ -102,7 +124,7 @@ function circularLayout(nodes: GraphNode[], center: { x: number; y: number }, ra
 
 /**
  * Converts Data format to GraphData format
- * Adds runtime properties (x, y, vx, vy, fx, fy, displayName, curve)
+ * Adds runtime properties (x, y, vx, vy, fx, fy, displayName, curve, curve2D)
  */
 export function dataToGraphData(
   data: Data,
@@ -190,7 +212,9 @@ export function dataToGraphData(
       target: targetNode,
       // Reversing endpoints reverses the curve's perpendicular. Keep each
       // unordered pair's assigned lane distinct in both rendering dimensions.
-      curve: calculateLinkCurve(duplicateIndex, sourceNode.id === targetNode.id, curveMultiplier)
+      curve: calculateLinkCurve(duplicateIndex, sourceNode.id === targetNode.id)
+        * (sourceNode.id > targetNode.id ? -1 : 1),
+      curve2D: calculateLinkCurve(duplicateIndex, sourceNode.id === targetNode.id, curveMultiplier)
         * (sourceNode.id > targetNode.id ? -1 : 1),
     };
   }).filter((link) => link !== undefined);
@@ -200,7 +224,7 @@ export function dataToGraphData(
 
 /**
  * Converts GraphData format to Data format
- * Removes runtime properties (x/y/z, layoutTargetX/Y, vx/vy/vz, fx/fy/fz, displayName, curve)
+ * Removes runtime properties (x/y/z, layoutTargetX/Y, vx/vy/vz, fx/fy/fz, displayName, curve, curve2D)
  * Preserves the expand boolean so the state survives round-trips through dataToGraphData.
  */
 export function graphDataToData(graphData: GraphData): Data {
@@ -210,7 +234,7 @@ export function graphDataToData(graphData: GraphData): Data {
   });
 
   const links: Link[] = graphData.links.map((link) => {
-    const { curve, source, target, ...rest } = link;
+    const { curve, curve2D, source, target, ...rest } = link;
     return {
       ...rest,
       source: source.id,
@@ -397,21 +421,50 @@ export const getNodeDisplayKey = (
 }
 
 /**
- * Wraps text into two lines with ellipsis handling for circular nodes
+ * Wraps text into two lines with ellipsis handling for circular nodes.
+ * The context must use center alignment and a middle baseline, matching the renderer.
+ * Returns empty lines when no text can fit.
  */
 export const wrapTextForCircularNode = (
   ctx: CanvasRenderingContext2D,
   text: string,
   maxRadius: number
 ): [string, string] => {
-  const ellipsis = "...";
-  const ellipsisWidth = ctx.measureText(ellipsis).width;
-  const halfTextHeight = 1.125;
-  const availableRadius = Math.sqrt(
-    Math.max(0, maxRadius * maxRadius - halfTextHeight * halfTextHeight)
-  );
-  const lineWidth = availableRadius * 2;
+  if (maxRadius <= 0) return ["", ""];
 
+  const fits = (value: string, offset: number): boolean => {
+    const metrics = ctx.measureText(value);
+    const halfWidth = Math.max(
+      metrics.width / 2,
+      Math.abs(metrics.actualBoundingBoxLeft ?? 0),
+      Math.abs(metrics.actualBoundingBoxRight ?? 0),
+    );
+    const height = Math.max(
+      Math.abs(offset - (metrics.actualBoundingBoxAscent ?? 0)),
+      Math.abs(offset + (metrics.actualBoundingBoxDescent ?? 0)),
+    );
+    return Math.hypot(halfWidth, height) <= maxRadius;
+  };
+  const lineOffset = (value: string): number => {
+    const metrics = ctx.measureText(value);
+    return ((metrics.actualBoundingBoxAscent ?? 0) + (metrics.actualBoundingBoxDescent ?? 0)) * 0.75;
+  };
+  const ellipsis = "...";
+  const fitsCentered = (value: string): boolean => {
+    const metrics = ctx.measureText(value);
+    const correction = ((metrics.actualBoundingBoxAscent ?? 0) - (metrics.actualBoundingBoxDescent ?? 0)) / 2;
+    return fits(value, correction);
+  };
+  if (fitsCentered(text)) return [text, ""];
+
+  const truncateSingleLine = (): [string, string] => {
+    const suffix = fitsCentered(ellipsis) ? ellipsis : "";
+    let prefix = text;
+    while (prefix && !fitsCentered(prefix + suffix)) {
+      prefix = prefix.slice(0, -1);
+    }
+    return [prefix + suffix, ""];
+  };
   const words = text.split(/\s+/);
   let line1 = "";
   let line2 = "";
@@ -419,19 +472,19 @@ export const wrapTextForCircularNode = (
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i];
     const testLine = line1 ? `${line1} ${word}` : word;
-    const testWidth = ctx.measureText(testLine).width;
 
-    if (testWidth <= lineWidth) {
+    if (fits(testLine, -lineOffset(testLine))) {
       line1 = testLine;
     } else if (!line1) {
       let partialWord = word;
       while (
         partialWord.length > 0 &&
-        ctx.measureText(partialWord).width > lineWidth
+        !fits(partialWord, -lineOffset(partialWord))
       ) {
         partialWord = partialWord.slice(0, -1);
       }
       line1 = partialWord;
+      if (!line1) return truncateSingleLine();
       const remainingWords = [
         word.slice(partialWord.length),
         ...words.slice(i + 1),
@@ -444,10 +497,12 @@ export const wrapTextForCircularNode = (
     }
   }
 
-  if (line2 && ctx.measureText(line2).width > lineWidth) {
+  const offset = lineOffset(line1);
+  if (line2 && !fits(line2, offset)) {
+    if (!fits(ellipsis, offset)) return [line1, ""];
     while (
       line2.length > 0 &&
-      ctx.measureText(line2).width + ellipsisWidth > lineWidth
+      !fits(line2 + ellipsis, offset)
     ) {
       line2 = line2.slice(0, -1);
     }

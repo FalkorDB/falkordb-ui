@@ -1,52 +1,88 @@
 import { NodeObject } from "force-graph";
+import type { Object3D } from "three";
 
 // ─── Style & Behavior Sub-Configs ────────────────────────────────────────────
 
-/** Visual style for nodes */
+/** Expansion/collapse pulse settings, independent from the selected-node halo. */
+export interface NodeExpansionGlowConfig {
+  /** Expansion/collapse pulse color as [r, g, b]. Default: [255, 234, 167] (yellow) */
+  color?: [number, number, number];
+  /** Peak expansion/collapse pulse opacity (0–1). Default: 0.9 */
+  opacity?: number;
+  /** Expansion/collapse pulse spread in 2D pixels / 3D world units. Default: 10 */
+  spread?: number;
+  /** Fraction (0–1) of the expansion spread used by the pulse. Default: 0.9 */
+  spreadScale?: number;
+  /** Expansion/collapse pulse duration in milliseconds. Default: 10000 */
+  duration?: number;
+}
+
+/** Node style fields shared by the 2D and 3D renderers. */
 export interface NodeStyleConfig {
   /** Font family for node labels. Default: 'SofiaSans' */
   fontFamily?: string;
+  /** Font size for outside node captions in world units. Default: 6. */
+  captionFontSize?: number;
   /** Font weight when node is not selected. Default: 400 */
   fontWeightUnselected?: number;
   /** Font weight when node is selected. Default: 700 */
   fontWeightSelected?: number;
-  /**
-   * Fixed font size for node labels (world units).
-   * When set, text uses this exact size (no auto-scaling).
-   * Ignored when textFillRatio is set (textFillRatio takes precedence).
-   */
-  fontSize?: number;
-  /**
-   * Fraction of node radius that text fills (0–1). Default: 0.85.
-   * Text auto-scales to fit inside the node circle at this fill ratio.
-   * Takes precedence over fontSize when set.
-   * Set to undefined/null and provide fontSize for fixed-size text.
-   */
-  textFillRatio?: number;
   /** Stroke width when node is selected. Default: 1 */
   strokeWidthSelected?: number;
   /** Stroke width when node is not selected. Default: 0.5 */
   strokeWidthUnselected?: number;
-  /** Glow effect duration in ms after expand/collapse. Default: 10000 */
-  glowDuration?: number;
-  /** Glow spread radius in px. Default: 12 */
-  glowSpread?: number;
-  /** Number of gradient rings in glow. Default: 16 */
-  glowSteps?: number;
-  /** Glow color as [r, g, b]. Default: [59, 130, 246] (blue) */
-  glowColor?: [number, number, number];
-  /** Glow maximum opacity (0–1). Default: 0.6 */
-  glowMaxOpacity?: number;
+  /** Persistent selected-node halo color as [r, g, b]. Default: [59, 130, 246] (blue) */
+  selectedGlowColor?: [number, number, number];
+  /** Persistent selected-node halo opacity (0–1). Default: 0.8 */
+  selectedGlowOpacity?: number;
+  /** Selected-node halo spread in 2D pixels / 3D world units. Default: 12 */
+  selectedGlowSpread?: number;
+  /** Expansion/collapse pulse settings, independent from selected-node halo settings. */
+  expansionGlow?: NodeExpansionGlowConfig;
 }
 
-/** Visual style for links/edges */
+/** Canvas-specific node style fields. */
+export interface TwoDNodeStyleConfig {
+  /**
+   * Fixed font size for inside node captions (world units). Default: 6.
+   * Used only when captionPosition is 'inside'; textFillRatio takes precedence when positive.
+   */
+  fontSize?: number;
+  /**
+   * Fraction of node radius that inside-caption text fills (0–1). Default: 0.85.
+   * Inside captions auto-scale on one line to fit within this fraction of the node radius.
+   * Takes precedence over fontSize when set.
+   * Set to 0 and provide fontSize for fixed-size text.
+   */
+  textFillRatio?: number;
+  /** 2D caption placement. Default: 'above'. In 3D captions are always below the node. */
+  captionPosition?: 'inside' | 'above' | 'below' | 'left' | 'right';
+  /** Gap between the node border and an outside 2D caption, in world units. Must be non-negative and finite. Default: 1. */
+  captionGap?: number;
+}
+
+/** Link style fields shared by the 2D and 3D renderers. */
 export interface LinkStyleConfig {
   /** Font family for link labels. Default: 'SofiaSans' */
   fontFamily?: string;
+  /** Default link label font size in world units. Per-link fontSize takes precedence. Default: 6 */
+  fontSize?: number;
   /** Font weight when link is not selected. Default: 400 */
   fontWeightUnselected?: number;
   /** Font weight when link is selected. Default: 700 */
   fontWeightSelected?: number;
+  /** Gap between link endpoints and visible node borders, in graph/world units. Default: 2 */
+  edgeGap?: number;
+  /** Persistent selected-link and arrowhead halo color as [r, g, b]. Default: [59, 130, 246] (blue) */
+  selectedGlowColor?: [number, number, number];
+  /** Persistent selected-link and arrowhead halo opacity (0–1). Default: 0.8 */
+  selectedGlowOpacity?: number;
+  /** Selected-link and arrowhead halo spread in 2D pixels / 3D world units. Default: 6 */
+  selectedGlowSpread?: number;
+}
+
+/** Canvas-specific link style fields. */
+export interface TwoDLinkStyleConfig {
   /** Arrow width-to-height ratio. Default: 1.6 */
   arrowWidthRatio?: number;
   /** Arrow notch depth ratio. Default: 0.2 */
@@ -57,9 +93,19 @@ export interface LinkStyleConfig {
   parallelEdgeCurveMultiplier?: number;
   /** Label background padding (world units). Default: 0.3 */
   labelBackgroundPadding?: number;
-  /** Gap between edge tip and visible node border (in px). Default: 2 */
-  edgeGap?: number;
+  /** Fallback 2D link width in screen pixels when a link has no per-link width. */
+  widthUnselected?: number;
+  /** Selected 2D link width in screen pixels; unset retains the existing selected-width scaling. */
+  widthSelected?: number;
 }
+
+export type InternalTwoDLinkStyleConfig =
+  Required<Omit<TwoDLinkStyleConfig, "widthUnselected" | "widthSelected">>
+  & Pick<TwoDLinkStyleConfig, "widthUnselected" | "widthSelected">;
+
+export type InternalLinkStyleConfig =
+  Required<LinkStyleConfig & Omit<TwoDLinkStyleConfig, "widthUnselected" | "widthSelected">>
+  & Pick<TwoDLinkStyleConfig, "widthUnselected" | "widthSelected">;
 
 /** Force simulation parameters */
 export interface SimulationConfig {
@@ -97,7 +143,7 @@ export interface SimulationConfig {
   disableCollisionAbove?: number;
 }
 
-/** Interaction / UX parameters */
+/** Interaction fields shared by the 2D and 3D renderers. */
 export interface InteractionConfig {
   /** Tooltip font size in px. Default: 12 */
   tooltipFontSize?: number;
@@ -111,34 +157,28 @@ export interface InteractionConfig {
   zoomToFitPadding?: number;
   /** Maximum zoom level after zoomToFit (prevents over-zoom on few nodes). Default: 8 */
   zoomToFitMaxZoom?: number;
-  /** Delay (ms) before zoom-to-fit after layout change. Default: 50 */
-  zoomToFitDelay?: number;
-  /** Link pointer hit-test width in screen px. Default: 10 */
-  linkHitWidth?: number;
   /** Luminance threshold for switching to dark text on light nodes. Default: 0.5 */
   contrastThreshold?: number;
 }
 
-
+/** Canvas-specific interaction fields. */
+export interface TwoDInteractionConfig {
+  /** Delay (ms) before zoom-to-fit after layout change. Default: 50 */
+  zoomToFitDelay?: number;
+  /** Link pointer hit-test width in screen px. Default: 10 */
+  linkHitWidth?: number;
+}
 
 /**
- * Configuration for large-graph rendering optimisations.
+ * Large-graph rendering optimisations shared by the 2D and 3D renderers.
  * All options are optional; the feature is enabled by default (`enabled: true`).
  */
 export interface LargeGraphConfig {
   /**
-   * Master switch. When `true` (default) viewport culling and low-zoom
-   * optimisations are active. In 3D, offscreen node styling/caption work and
-   * caption visibility are culled without removing graph data or simulation.
+   * Master switch. When `true` (default), renderer-specific culling and
+   * low-zoom optimisations are active.
    */
   enabled?: boolean;
-
-  /**
-   * Batch opaque 3D node bodies for graphs with at least 1,000 nodes.
-   * Captions, selected/transparent nodes and links retain their usual renderer.
-   * Has no effect in 2D. Default: `true`.
-   */
-  nodeInstancing?: boolean;
 
   /**
    * Extra padding added around the visible viewport (in world-space units) when
@@ -210,10 +250,10 @@ export interface EventHandlers {
 }
 
 /**
- * Main configuration object for the FalkorDB Canvas graph visualization.
+ * Shared configuration for the FalkorDB Canvas graph visualization.
  * All properties are optional — unset values use sensible defaults.
  */
-export interface ForceGraphConfig {
+export interface CanvasConfig {
   // ─── Dimensions & Colors ─────────────────────────────────────────────────────
   /** Canvas width in pixels. Auto-detected from container if not set. */
   width?: number;
@@ -236,15 +276,15 @@ export interface ForceGraphConfig {
   layoutOptions?: LayoutOptions;
 
   // ─── Style Sub-Configs ───────────────────────────────────────────────────────
-  /** Node visual style configuration */
+  /** Node label style shared by both renderers */
   nodeStyle?: NodeStyleConfig;
-  /** Link/edge visual style configuration */
+  /** Link label style shared by both renderers */
   linkStyle?: LinkStyleConfig;
   /** Force simulation tuning */
   simulation?: SimulationConfig;
-  /** Interaction / UX parameters */
+  /** Interaction / UX fields shared by both renderers */
   interaction?: InteractionConfig;
-  /** Large-graph rendering optimisations (viewport culling and low-zoom draw skipping). */
+  /** Large-graph rendering optimisations shared by both renderers. */
   largeGraph?: LargeGraphConfig;
 
   // ─── Display Options ─────────────────────────────────────────────────────────
@@ -264,7 +304,7 @@ export interface ForceGraphConfig {
   /** When true, nodes stay pinned at their position after being dragged. Default: false */
   pinOnDragEnd?: boolean;
 
-  // ─── Selection & Custom Rendering ────────────────────────────────────────────
+  // ─── Selection ───────────────────────────────────────────────────────────────
   /** Predicate that returns true if a link should be rendered in its "selected" style */
   isLinkSelected?: (link: GraphLink) => boolean;
   /** Predicate that returns true if a node should be rendered in its "selected" style */
@@ -289,43 +329,121 @@ export interface ForceGraphConfig {
    * Set to `true` to activate focus mode dimming.
    */
   dimmed?: boolean;
-  /** Returns a dash pattern array for a given link (use [] for solid lines) */
-  linkLineDash?: (link: GraphLink) => number[];
-  /** Custom node rendering overrides. When provided, replaces the built-in node drawing. */
-  node?: {
-    /** Custom draw function for nodes on the canvas */
-    nodeCanvasObject: (node: GraphNode, ctx: CanvasRenderingContext2D) => void;
-    /** Custom hit-area painting for pointer detection on nodes */
-    nodePointerAreaPaint: (node: GraphNode, color: string, ctx: CanvasRenderingContext2D) => void;
-  };
-  /** Custom link rendering overrides. When provided, replaces the built-in link drawing. */
-  link?: {
-    /** Custom draw function for links on the canvas */
-    linkCanvasObject: (link: GraphLink, ctx: CanvasRenderingContext2D, globalScale: number) => void;
-    /** Custom hit-area painting for pointer detection on links */
-    linkPointerAreaPaint: (link: GraphLink, color: string, ctx: CanvasRenderingContext2D) => void;
-  };
+
+  /** Canvas-only settings; retained while the 3D renderer is active. */
+  twoD?: TwoDConfig;
+  /** WebGL-only settings; retained while the 2D renderer is active. */
+  threeD?: ThreeDConfig;
 
   // ─── Event Handlers ──────────────────────────────────────────────────────────
   /** Event handler callbacks */
   eventHandlers?: EventHandlers;
 }
 
-export interface InternalForceGraphConfig extends Omit<ForceGraphConfig, 'backgroundColor' | 'foregroundColor' | 'captionsKeys' | 'showPropertyKeyPrefix' | 'dimension' | 'layoutMode' | 'layoutOptions' | 'pinOnDragEnd' | 'nodeStyle' | 'linkStyle' | 'simulation' | 'interaction' | 'largeGraph'> {
+/** Settings used only by the Canvas 2D renderer. */
+export interface TwoDConfig {
+  nodeStyle?: TwoDNodeStyleConfig;
+  linkStyle?: TwoDLinkStyleConfig;
+  interaction?: TwoDInteractionConfig;
+  /** Returns a dash pattern array for a given link (use [] for solid lines). */
+  linkLineDash?: (link: GraphLink) => number[];
+  /** Custom draw and pointer-area callbacks; replaces the built-in renderer. */
+  node?: {
+    nodeCanvasObject: (node: GraphNode, ctx: CanvasRenderingContext2D) => void;
+    nodePointerAreaPaint: (node: GraphNode, color: string, ctx: CanvasRenderingContext2D) => void;
+  };
+  /** Custom draw and pointer-area callbacks; replaces the built-in renderer. */
+  link?: {
+    linkCanvasObject: (link: GraphLink, ctx: CanvasRenderingContext2D, globalScale: number) => void;
+    linkPointerAreaPaint: (link: GraphLink, color: string, ctx: CanvasRenderingContext2D) => void;
+  };
+}
+
+/** Large-graph controls for the 3D renderer. */
+export interface ThreeDLargeGraphConfig {
+  /** Maximum node or link count for which individual captions are created. Default: 1000. */
+  maxLabeledElements?: number;
+  /** Batch opaque node bodies for graphs with at least 1,000 nodes. Default: `true`. */
+  nodeInstancing?: boolean;
+}
+
+/** Visual state supplied to custom 3D node and link factories. */
+export interface ThreeDRenderState {
+  selected: boolean;
+  dimmed: boolean;
+  opacity: number;
+}
+
+/** Settings used only by the Three.js renderer. */
+export interface ThreeDConfig {
+  largeGraph?: ThreeDLargeGraphConfig;
+  /** Unselected tube width in world units. Zero retains the current hairline default. */
+  linkWidth?: number;
+  /** Selected tube width in world units. Unset retains the existing selected-width scaling. */
+  linkWidthSelected?: number;
+  /** Replaces a node's built-in body while retaining its caption and selection outline. */
+  nodeObject?: (node: GraphNode, state: ThreeDRenderState) => Object3D;
+  /** Replaces a link's built-in line while retaining its relationship label. */
+  linkObject?: (link: GraphLink, state: ThreeDRenderState) => Object3D;
+  /**
+   * Dash and gap lengths in world units; an empty pattern keeps the native solid link.
+   * Patterns exceeding 4096 rendered segments are proportionally scaled and warned once.
+   */
+  linkDashPattern?: (link: GraphLink) => number[];
+  /** Updates a custom link visual with its current endpoints. */
+  linkObjectPositionUpdate?: (
+    object: Object3D,
+    coordinates: { start: CanvasVector3; end: CanvasVector3 },
+    link: GraphLink,
+  ) => void;
+}
+
+export interface InternalTwoDConfig {
+  nodeStyle: Required<TwoDNodeStyleConfig>;
+  linkStyle: InternalTwoDLinkStyleConfig;
+  interaction: Required<TwoDInteractionConfig>;
+  linkLineDash?: (link: GraphLink) => number[];
+  node?: TwoDConfig["node"];
+  link?: TwoDConfig["link"];
+}
+
+export interface InternalThreeDConfig {
+  largeGraph: Required<ThreeDLargeGraphConfig>;
+  linkWidth: number;
+  linkWidthSelected?: number;
+  nodeObject?: ThreeDConfig["nodeObject"];
+  linkObject?: ThreeDConfig["linkObject"];
+  linkDashPattern?: ThreeDConfig["linkDashPattern"];
+  linkObjectPositionUpdate?: ThreeDConfig["linkObjectPositionUpdate"];
+}
+
+export type InternalNodeStyleConfig =
+  Required<Omit<NodeStyleConfig, "expansionGlow"> & TwoDNodeStyleConfig> & {
+    expansionGlow: Required<NodeExpansionGlowConfig>;
+  };
+
+export interface InternalCanvasConfig extends Omit<CanvasConfig, 'backgroundColor' | 'foregroundColor' | 'captionsKeys' | 'showPropertyKeyPrefix' | 'dimension' | 'layoutMode' | 'layoutOptions' | 'pinOnDragEnd' | 'nodeStyle' | 'linkStyle' | 'simulation' | 'interaction' | 'largeGraph' | 'twoD' | 'threeD'> {
   backgroundColor: string;
   foregroundColor: string;
-  /** Normalized from `ForceGraphConfig.captionsKeys` — bare strings become `[key, false]`. */
+  /** Normalized from `CanvasConfig.captionsKeys` — bare strings become `[key, false]`. */
   captionsKeys: [string, boolean][];
   showPropertyKeyPrefix: boolean;
   dimension: CanvasDimension;
   layoutMode: LayoutMode;
   layoutOptions: LayoutOptions;
   pinOnDragEnd: boolean;
-  nodeStyle: Required<NodeStyleConfig>;
-  linkStyle: Required<LinkStyleConfig>;
+  nodeStyle: InternalNodeStyleConfig;
+  linkStyle: InternalLinkStyleConfig;
   simulation: Required<SimulationConfig>;
-  interaction: Required<InteractionConfig>;
+  interaction: Required<InteractionConfig & TwoDInteractionConfig>;
   largeGraph: Required<LargeGraphConfig>;
+  linkLineDash?: TwoDConfig["linkLineDash"];
+  node?: TwoDConfig["node"];
+  link?: TwoDConfig["link"];
+  modeConfig: {
+    twoD: InternalTwoDConfig;
+    threeD: InternalThreeDConfig;
+  };
 }
 
 /** How the graph is drawn: flat on a 2D canvas, or in 3D with WebGL */
@@ -383,8 +501,8 @@ export interface LayoutOptions {
 }
 
 /**
- * The outline a node is drawn with. A square uses the circle's bounding box,
- * so a caption laid out for the default circle keeps fitting.
+ * The built-in node shape: circle or square in 2D, sphere or cube in 3D.
+ * Squares and cubes have a side length of twice the node size.
  */
 export type NodeShape = "circle" | "square";
 
@@ -403,11 +521,11 @@ export type GraphNode = NodeObject & {
   expand: [boolean, Date];
   /** Cached two-line display text computed from captionsKeys */
   displayName: [string, string];
-  /** Fill color for the node circle (CSS color string) */
+  /** Fill color for the node (CSS color string) */
   color: string;
   /** Border stroke color for the node (CSS color string, optional — overrides config.foregroundColor if set) */
   borderColor?: string;
-  /** Radius of the node circle in world units */
+  /** Circle/sphere radius or half the square/cube side length, in world units. */
   size: number;
   /** The outline this node is drawn with. Defaults to "circle" */
   shape?: NodeShape;
@@ -453,12 +571,14 @@ export type GraphLink = {
   color: string;
   /** Line width in screen pixels (divided by globalScale, so it stays constant while zooming). Default: LINK_WIDTH. Doubled while the link is selected */
   width?: number;
-  /** Label font size in world units (scales with zoom). Default: LINK_FONT_SIZE */
+  /** Label font size in world units (scales with zoom). Overrides linkStyle.fontSize. */
   fontSize?: number;
   /** Arrowhead length in world units (scales with zoom). Default: ARROW_SIZE. Doubled while the link is selected */
   arrowSize?: number;
-  /** Curvature value for parallel edges and self-loops */
+  /** 3D curvature value for parallel edges and self-loops */
   curve: number;
+  /** 2D curvature value for parallel edges and self-loops */
+  curve2D: number;
   /** Arbitrary key-value properties on the link */
   data: {
     [key: string]: any;
@@ -479,7 +599,7 @@ export type Node = Omit<
   GraphNode,
   "x" | "y" | "layoutTargetX" | "layoutTargetY" | "vx" | "vy" | "fx" | "fy" | "initialPositionCalculated" | "displayName" | "size" | "expand"
 > & {
-  /** Optional node radius override (defaults to built-in NODE_SIZE) */
+  /** Circle/sphere radius or half the square/cube side length, in world units. Default: 9. */
   size?: number;
   /** Whether the node is in an expanded state (triggers glow animation on change) */
   expand?: boolean;
@@ -489,7 +609,7 @@ export type Node = Omit<
  * Public link type for input data. References nodes by numeric ID
  * rather than resolved object references.
  */
-export type Link = Omit<GraphLink, "curve" | "source" | "target"> & {
+export type Link = Omit<GraphLink, "curve" | "curve2D" | "source" | "target"> & {
   /** Source node ID */
   source: number;
   /** Target node ID */
@@ -503,7 +623,7 @@ export interface Data {
 }
 
 /** Captured viewport state (zoom level and center position) for save/restore */
-export type ViewportState = {
+export type TwoDViewportState = {
   /** Current zoom level */
   zoom: number;
   /** X coordinate of the viewport center (world units) */
@@ -512,12 +632,37 @@ export type ViewportState = {
   centerY: number;
 } | undefined;
 
+/** A 3D vector used in camera snapshots. */
+export type CanvasVector3 = { x: number; y: number; z: number };
+
+/** Saved 3D camera position and orientation. */
+export interface CameraState {
+  position: CanvasVector3;
+  target: CanvasVector3;
+  up: CanvasVector3;
+}
+
+/** Camera-frustum counts for the actual 3D drawable objects. */
+export interface ThreeDCullingStats {
+  frustumVisibleNodeBodies: number;
+  totalNodeBodies: number;
+  frustumVisibleNodeCaptions: number;
+  totalNodeCaptions: number;
+  frustumVisibleLinks: number;
+  totalLinks: number;
+  frustumVisibleLinkLabels: number;
+  totalLinkLabels: number;
+  captionLimitEnabled: boolean;
+}
+
 /** D3 zoom transform: k = zoom scale, x/y = translation offset */
 export type Transform = { k: number, x: number, y: number };
 
 /** Custom rendering mode relative to the built-in drawing: 'before' (draw under), 'after' (draw over), or 'replace' (skip built-in) */
 export type CanvasRenderMode = 'before' | 'after' | 'replace';
 
-// Force graph instance type from force-graph library
-// The instance is created by calling ForceGraph as a function with a container element
-export type ForceGraphInstance = import("force-graph").default<GraphNode, GraphLink> | undefined;
+/** Initialized 2D renderer instance exposed for advanced customization. */
+export type TwoDGraphInstance = Exclude<import("force-graph").default<GraphNode, GraphLink>, undefined>;
+
+/** Initialized 3D renderer instance exposed for advanced customization. */
+export type ThreeDGraphInstance = import("3d-force-graph").ForceGraph3DInstance<GraphNode, GraphLink>;

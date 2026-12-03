@@ -72,13 +72,37 @@
     }
 
     .toolbar {
-      padding: 8px 12px;
-      background: #fff;
-      border-bottom: 1px solid #e2e8f0;
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 5;
       display: flex;
-      gap: 6px;
+      gap: 8px;
       flex-wrap: wrap;
       align-items: center;
+      max-width: calc(100% - 24px);
+      padding: 8px;
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+      backdrop-filter: blur(8px);
+    }
+
+    .toolbar input[type="number"] { width: 60px; }
+
+    .canvas-control-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding-right: 8px;
+      border-right: 1px solid #e2e8f0;
+    }
+
+    .canvas-control-group:last-child {
+      padding-right: 0;
+      border-right: 0;
     }
 
     .graph-container {
@@ -87,6 +111,15 @@
       background: white;
       overflow: hidden;
       min-height: 0;
+    }
+
+    .sidebar-scope-label {
+      padding: 7px 2px 2px;
+      color: #64748b;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
     }
 
     .graph-container falkordb-canvas {
@@ -102,10 +135,34 @@
       background: #fff;
       border-top: 1px solid #e2e8f0;
       display: flex;
+      flex-flow: row wrap;
       align-items: center;
       justify-content: space-between;
+      gap: 6px 16px;
       font-size: 12px;
       color: #64748b;
+    }
+
+    #selected-info {
+      display: flex;
+      flex: 1 1 auto;
+      flex-flow: row wrap;
+      align-items: center;
+      gap: 4px 16px;
+      min-width: 0;
+    }
+
+    .status-item {
+      flex: 0 1 auto;
+    }
+
+    #footer-message {
+      min-width: 0;
+    }
+
+    #zoom-info {
+      margin-left: auto;
+      white-space: nowrap;
     }
 
     /* ===== Sidebar Sections ===== */
@@ -436,193 +493,148 @@
         </div>
       </details>
 
-      <!-- Layout -->
-      <details class="sidebar-section" open>
-        <summary>Layout</summary>
-        <div class="section-body">
-          <div class="field-row">
-            <div class="field">
-              <label for="layout-select">Mode</label>
-              <select id="layout-select" onchange="changeLayout(this.value)">
-                <option value="force">Force</option>
-                <option value="tree">Tree</option>
-                <option value="radial">Radial</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="direction-select">Direction</label>
-              <select id="direction-select" onchange="changeDirection(this.value)">
-                <option value="td">Top-Down</option>
-                <option value="bu">Bottom-Up</option>
-              </select>
-            </div>
-          </div>
-          <div class="field-row">
-            <div class="field">
-              <label for="level-distance">Level Dist</label>
-              <input id="level-distance" type="number" value="80" min="30" max="500" step="10" oninput="changeSpacing()">
-            </div>
-            <div class="field">
-              <label for="node-spacing">Node Space</label>
-              <input id="node-spacing" type="number" value="60" min="20" max="300" step="10" oninput="changeSpacing()">
-            </div>
-          </div>
-          <div class="field-row">
-            <div class="field-inline">
-              <input type="checkbox" id="animation-toggle" onchange="toggleAnimation()">
-              <label for="animation-toggle">Animation</label>
-            </div>
-            <div class="field-inline">
-              <input type="checkbox" id="pin-toggle" onchange="togglePin()">
-              <label for="pin-toggle">Pin on Drag</label>
-            </div>
-          </div>
-        </div>
-      </details>
+      <div class="sidebar-scope-label">Shared / Root</div>
 
-      <!-- Node Style -->
       <details class="sidebar-section">
-        <summary>Node Style</summary>
+        <summary>Shared Node Style</summary>
         <div class="section-body">
           <div class="field-row">
             <div class="field">
-              <label>Font</label>
+              <label for="ns-fontFamily">Font</label>
               <input type="text" id="ns-fontFamily" value="SofiaSans" style="width: 90px;">
             </div>
             <div class="field">
-              <label>Size</label>
-              <input type="number" id="ns-fontSize" value="2" min="0.5" max="8" step="0.5">
+              <label for="ns-captionFontSize">Outside Caption Size</label>
+              <input type="number" id="ns-captionFontSize" value="6" min="0.5" step="0.5" required>
             </div>
             <div class="field">
-              <label>Fill Ratio</label>
-              <input type="number" id="ns-textFillRatio" value="0.85" min="0.1" max="1" step="0.05">
-            </div>
-          </div>
-          <div class="field-row">
-            <div class="field">
-              <label>Weight (normal)</label>
+              <label for="ns-fontWeightUnselected">Weight (normal)</label>
               <input type="number" id="ns-fontWeightUnselected" value="400" min="100" max="900" step="100">
             </div>
             <div class="field">
-              <label>Weight (selected)</label>
+              <label for="ns-fontWeightSelected">Weight (selected)</label>
               <input type="number" id="ns-fontWeightSelected" value="700" min="100" max="900" step="100">
             </div>
-          </div>
-          <div class="field-row">
             <div class="field">
-              <label>Stroke (normal)</label>
+              <label for="ns-strokeWidthUnselected">Node Stroke</label>
               <input type="number" id="ns-strokeWidthUnselected" value="0.5" min="0" max="5" step="0.25">
             </div>
             <div class="field">
-              <label>Stroke (selected)</label>
+              <label for="ns-strokeWidthSelected">Selected Stroke</label>
               <input type="number" id="ns-strokeWidthSelected" value="1" min="0" max="5" step="0.5">
             </div>
           </div>
           <div class="field-row">
             <div class="field">
-              <label>Glow Color</label>
-              <input type="color" id="ns-glowColor" value="#3b82f6">
+              <label for="ns-expansionGlowColor">Expansion Glow</label>
+              <input type="color" id="ns-expansionGlowColor" value="#ffeaa7">
             </div>
             <div class="field">
-              <label>Glow Spread</label>
-              <input type="number" id="ns-glowSpread" value="12" min="0" max="40" step="2">
-            </div>
-            <div class="field">
-              <label>Glow Steps</label>
-              <input type="number" id="ns-glowSteps" value="16" min="1" max="32" step="1">
+              <label for="ns-selectedGlowColor">Selected Glow</label>
+              <input type="color" id="ns-selectedGlowColor" value="#3b82f6">
             </div>
           </div>
           <div class="field-row">
             <div class="field">
-              <label>Glow Duration</label>
-              <input type="number" id="ns-glowDuration" value="10000" min="0" max="30000" step="1000">
+              <label for="ns-selectedGlowOpacity">Glow Opacity</label>
+              <input type="number" id="ns-selectedGlowOpacity" value="0.8" min="0" max="1" step="0.1">
             </div>
             <div class="field">
-              <label>Glow Opacity</label>
-              <input type="number" id="ns-glowMaxOpacity" value="0.6" min="0" max="1" step="0.1">
+              <label for="ns-selectedGlowSpread">Glow Spread</label>
+              <input type="number" id="ns-selectedGlowSpread" value="12" min="0" max="40" step="1">
+            </div>
+            <div class="field">
+              <label for="ns-expansionGlowOpacity">Expansion Opacity</label>
+              <input type="number" id="ns-expansionGlowOpacity" value="0.9" min="0" max="1" step="0.1">
+            </div>
+            <div class="field">
+              <label for="ns-expansionGlowSpread">Expansion Spread</label>
+              <input type="number" id="ns-expansionGlowSpread" value="10" min="0" max="40" step="1">
             </div>
           </div>
-          <button class="btn-primary btn-sm" onclick="applyNodeStyle()">Apply Node Style</button>
+          <div class="field-row">
+            <div class="field">
+              <label for="ns-expansionGlowSpreadScale">Expansion Spread (%)</label>
+              <input type="number" id="ns-expansionGlowSpreadScale" value="90" min="0" max="100" step="5">
+            </div>
+            <div class="field">
+              <label for="ns-expansionGlowDuration">Expansion Duration (ms)</label>
+              <input type="number" id="ns-expansionGlowDuration" value="10000" min="0" max="30000" step="1000">
+            </div>
+          </div>
+          <button class="btn-primary btn-sm" onclick="applyNodeStyle()">Apply Shared Node Style</button>
         </div>
       </details>
 
-      <!-- Link Style -->
       <details class="sidebar-section">
-        <summary>Link Style</summary>
+        <summary>Shared Link Style</summary>
         <div class="section-body">
           <div class="field-row">
             <div class="field">
-              <label>Font</label>
+              <label for="ls-fontFamily">Font</label>
               <input type="text" id="ls-fontFamily" value="SofiaSans" style="width: 90px;">
+            </div>
+            <div class="field">
+              <label for="ls-fontSize">Text Size</label>
+              <input type="number" id="ls-fontSize" value="6" min="0.5" step="0.5" required>
             </div>
           </div>
           <div class="field-row">
             <div class="field">
-              <label>Weight (normal)</label>
+              <label for="ls-fontWeightUnselected">Weight (normal)</label>
               <input type="number" id="ls-fontWeightUnselected" value="400" min="100" max="900" step="100">
             </div>
             <div class="field">
-              <label>Weight (selected)</label>
+              <label for="ls-fontWeightSelected">Weight (selected)</label>
               <input type="number" id="ls-fontWeightSelected" value="700" min="100" max="900" step="100">
             </div>
-          </div>
-          <div class="field-row">
             <div class="field">
-              <label>Arrow Width</label>
-              <input type="number" id="ls-arrowWidthRatio" value="1.6" min="0.5" max="4" step="0.2">
-            </div>
-            <div class="field">
-              <label>Arrow Notch</label>
-              <input type="number" id="ls-arrowNotchRatio" value="0.2" min="0" max="1" step="0.1">
+              <label for="edge-gap">Shared Link Gap</label>
+              <input id="edge-gap" type="number" value="2" min="0" max="15" step="1" oninput="changeEdgeGap()">
             </div>
           </div>
           <div class="field-row">
             <div class="field">
-              <label>Self-Loop Curve</label>
-              <input type="number" id="ls-selfLoopCurveFactor" value="11.67" min="1" max="30" step="0.5">
+              <label for="ls-selectedGlowColor">Selected Glow</label>
+              <input type="color" id="ls-selectedGlowColor" value="#3b82f6">
             </div>
             <div class="field">
-              <label>Parallel Curve</label>
-              <input type="number" id="ls-parallelEdgeCurveMultiplier" value="0.4" min="0.1" max="2" step="0.1">
+              <label for="ls-selectedGlowOpacity">Glow Opacity</label>
+              <input type="number" id="ls-selectedGlowOpacity" value="0.8" min="0" max="1" step="0.01" required>
+            </div>
+            <div class="field">
+              <label for="ls-selectedGlowSpread">Glow Spread</label>
+              <input type="number" id="ls-selectedGlowSpread" value="6" min="0" max="20" step="1" required>
             </div>
           </div>
-          <div class="field">
-            <label>Label BG Padding</label>
-            <input type="number" id="ls-labelBackgroundPadding" value="0.3" min="0" max="2" step="0.1">
-          </div>
-          <div class="field">
-            <label for="edge-gap">Edge Gap</label>
-            <input id="edge-gap" type="number" value="2" min="0" max="15" step="1" oninput="changeEdgeGap()">
-          </div>
-          <button class="btn-primary btn-sm" onclick="applyLinkStyle()">Apply Link Style</button>
+          <button class="btn-primary btn-sm" onclick="applyLinkStyle()">Apply Shared Link Style</button>
         </div>
       </details>
 
-      <!-- Simulation -->
       <details class="sidebar-section">
         <summary>Simulation</summary>
         <div class="section-body">
           <div class="field-row">
             <div class="field">
-              <label>Center Force</label>
+              <label for="sim-centerStrength">Center Force</label>
               <input type="number" id="sim-centerStrength" value="0.03" min="0" max="1" step="0.01">
             </div>
             <div class="field">
-              <label>Charge</label>
+              <label for="sim-chargeStrength">Charge</label>
               <input type="number" id="sim-chargeStrength" value="-400" min="-2000" max="0" step="50">
             </div>
           </div>
           <div class="field-row">
             <div class="field">
-              <label>Velocity Decay</label>
+              <label for="sim-velocityDecay">Velocity Decay</label>
               <input type="number" id="sim-velocityDecay" value="0.4" min="0" max="1" step="0.05">
             </div>
             <div class="field">
-              <label>Alpha Min</label>
+              <label for="sim-alphaMin">Alpha Min</label>
               <input type="number" id="sim-alphaMin" value="0.05" min="0.001" max="0.5" step="0.01">
             </div>
             <div class="field">
-              <label>Warmup</label>
+              <label for="sim-warmupTicks">Warmup</label>
               <input type="number" id="sim-warmupTicks" value="300" min="0" max="1000" step="50">
             </div>
           </div>
@@ -630,70 +642,79 @@
         </div>
       </details>
 
-      <!-- Interaction -->
       <details class="sidebar-section">
-        <summary>Interaction</summary>
+        <summary>Shared Interaction</summary>
         <div class="section-body">
           <div class="field-row">
             <div class="field">
-              <label>Tooltip Size</label>
+              <label for="int-tooltipFontSize">Tooltip Size</label>
               <input type="number" id="int-tooltipFontSize" value="12" min="8" max="24" step="1">
             </div>
             <div class="field">
-              <label>Tooltip Padding</label>
+              <label for="int-tooltipPadding">Tooltip Padding</label>
               <input type="text" id="int-tooltipPadding" value="4px 8px" style="width: 70px;">
             </div>
             <div class="field">
-              <label>Border Radius</label>
+              <label for="int-tooltipBorderRadius">Border Radius</label>
               <input type="text" id="int-tooltipBorderRadius" value="4px" style="width: 50px;">
             </div>
           </div>
           <div class="field-row">
             <div class="field">
-              <label>Z-Index</label>
+              <label for="int-tooltipZIndex">Tooltip Z-Index</label>
               <input type="number" id="int-tooltipZIndex" value="1000" min="1" max="10000" step="100">
             </div>
             <div class="field">
-              <label>Fit Padding</label>
+              <label for="int-zoomToFitPadding">Fit Padding</label>
               <input type="number" id="int-zoomToFitPadding" value="0.1" min="0" max="1" step="0.05">
             </div>
             <div class="field">
-              <label>Fit Delay</label>
-              <input type="number" id="int-zoomToFitDelay" value="50" min="0" max="500" step="10">
-            </div>
-          </div>
-          <div class="field-row">
-            <div class="field">
-              <label>Link Hit Width</label>
-              <input type="number" id="int-linkHitWidth" value="10" min="1" max="30" step="1">
-            </div>
-            <div class="field">
-              <label>Contrast</label>
+              <label for="int-contrastThreshold">Contrast</label>
               <input type="number" id="int-contrastThreshold" value="0.5" min="0" max="1" step="0.05">
             </div>
           </div>
-          <button class="btn-primary btn-sm" onclick="applyInteraction()">Apply Interaction</button>
+          <button class="btn-primary btn-sm" onclick="applyInteraction()">Apply Shared Interaction</button>
         </div>
       </details>
 
-      <!-- Large Graph -->
       <details class="sidebar-section">
-        <summary>Large Graph</summary>
+        <summary>Colors & Display</summary>
+        <div class="section-body">
+          <div class="field-row">
+            <div class="field">
+              <label for="cfg-backgroundColor">Background</label>
+              <input type="color" id="cfg-backgroundColor" value="#ffffff">
+            </div>
+            <div class="field">
+              <label for="cfg-foregroundColor">Foreground</label>
+              <input type="color" id="cfg-foregroundColor" value="#1a1a1a">
+            </div>
+            <div class="field-inline">
+              <input type="checkbox" id="cfg-showPropertyKeyPrefix">
+              <label for="cfg-showPropertyKeyPrefix">Show Key Prefix</label>
+            </div>
+          </div>
+          <button class="btn-primary btn-sm" onclick="applyColors()">Apply Colors</button>
+        </div>
+      </details>
+
+      <details class="sidebar-section">
+        <summary>Large Graph (shared)</summary>
         <div class="section-body">
           <div class="field-row">
             <div class="field-inline">
               <input type="checkbox" checked id="lg-enabled">
-              <label for="lg-enabled">Enable Culling</label>
+              <label for="lg-enabled">Enable Optimizations</label>
             </div>
           </div>
           <div class="field-row">
             <div class="field">
-              <label>Viewport Pad</label>
+              <label for="lg-viewportPadding">Viewport Pad</label>
               <input type="number" id="lg-viewportPadding" value="0" min="0" max="500" step="10">
             </div>
             <div class="field">
-              <label>Low Zoom Threshold</label>
-              <input type="number" id="lg-lowZoomThreshold" value="0.5" min="0.05" max="1" step="0.05">
+              <label for="lg-lowZoomThreshold">Low Zoom Threshold</label>
+              <input type="number" id="lg-lowZoomThreshold" value="0.5" min="0.05" max="5" step="0.05">
             </div>
           </div>
           <div class="field-row">
@@ -710,7 +731,7 @@
               <label for="lg-skipLinkLabelsAtLowZoom">Skip Link Labels</label>
             </div>
           </div>
-          <button class="btn-primary btn-sm" onclick="applyLargeGraph()">Apply Large Graph</button>
+          <button class="btn-primary btn-sm" onclick="applyLargeGraph()">Apply Shared Large Graph</button>
           <div id="lg-debug" class="debug-panel">
             <div>Zoom: <span id="lg-debug-zoom">-</span> | Culling: <span id="lg-debug-culling-zoom">-</span></div>
             <div>Low-zoom: <span id="lg-debug-low-zoom">-</span> (≤ <span id="lg-debug-threshold">-</span>)</div>
@@ -719,25 +740,102 @@
         </div>
       </details>
 
-      <!-- Colors & Display -->
+      <div class="sidebar-scope-label">2D</div>
+
       <details class="sidebar-section">
-        <summary>Colors & Display</summary>
+        <summary>2D Node Rendering</summary>
         <div class="section-body">
           <div class="field-row">
             <div class="field">
-              <label>Background</label>
-              <input type="color" id="cfg-backgroundColor" value="#ffffff">
+              <label for="ns-fontSize">Inside Text Size</label>
+              <input type="number" id="ns-fontSize" value="6" min="0.5" step="0.5" required>
             </div>
             <div class="field">
-              <label>Foreground</label>
-              <input type="color" id="cfg-foregroundColor" value="#1a1a1a">
-            </div>
-            <div class="field-inline">
-              <input type="checkbox" id="cfg-showPropertyKeyPrefix">
-              <label for="cfg-showPropertyKeyPrefix">Show Key Prefix</label>
+              <label for="ns-textFillRatio">Fill Ratio</label>
+              <input type="number" id="ns-textFillRatio" value="0.85" min="0.1" max="1" step="0.05">
             </div>
           </div>
-          <button class="btn-primary btn-sm" onclick="applyColors()">Apply Colors</button>
+          <button class="btn-primary btn-sm" onclick="applyTwoDNodeStyle()">Apply 2D Node Style</button>
+        </div>
+      </details>
+
+      <details class="sidebar-section">
+        <summary>2D Link Geometry</summary>
+        <div class="section-body">
+          <div class="field-row">
+            <div class="field">
+              <label for="ls-arrowWidthRatio">Arrow Width</label>
+              <input type="number" id="ls-arrowWidthRatio" value="1.6" min="0.5" max="4" step="0.2">
+            </div>
+            <div class="field">
+              <label for="ls-arrowNotchRatio">Arrow Notch</label>
+              <input type="number" id="ls-arrowNotchRatio" value="0.2" min="0" max="1" step="0.1">
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="ls-selfLoopCurveFactor">Self-Loop Curve</label>
+              <input type="number" id="ls-selfLoopCurveFactor" value="11.67" min="1" max="30" step="0.5">
+            </div>
+            <div class="field">
+              <label for="ls-parallelEdgeCurveMultiplier">Parallel Curve</label>
+              <input type="number" id="ls-parallelEdgeCurveMultiplier" value="0.4" min="0.1" max="2" step="0.1">
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="ls-labelBackgroundPadding">Label BG Padding</label>
+              <input type="number" id="ls-labelBackgroundPadding" value="0.3" min="0" max="2" step="0.1">
+            </div>
+          </div>
+          <button class="btn-primary btn-sm" onclick="applyTwoDLinkStyle()">Apply 2D Link Style</button>
+        </div>
+      </details>
+
+      <details class="sidebar-section">
+        <summary>2D Interaction</summary>
+        <div class="section-body">
+          <div class="field-row">
+            <div class="field">
+              <label for="int-zoomToFitDelay">Fit Delay</label>
+              <input type="number" id="int-zoomToFitDelay" value="50" min="0" max="500" step="10">
+            </div>
+            <div class="field">
+              <label for="int-linkHitWidth">Link Hit Width</label>
+              <input type="number" id="int-linkHitWidth" value="10" min="1" max="30" step="1">
+            </div>
+          </div>
+          <button class="btn-primary btn-sm" onclick="applyTwoDInteraction()">Apply 2D Interaction</button>
+        </div>
+      </details>
+
+      <div class="sidebar-scope-label">3D</div>
+
+      <details class="sidebar-section">
+        <summary>3D Link Rendering & Large Graph</summary>
+        <div class="section-body">
+          <div class="field-row">
+            <div class="field">
+              <label for="td-linkWidth">Unselected Link Width</label>
+              <input type="number" id="td-linkWidth" value="0" min="0" max="5" step="0.1">
+            </div>
+            <div class="field">
+              <label for="td-maxLabeledElements">Max Labeled Elements</label>
+              <input type="number" id="td-maxLabeledElements" value="1000" min="0" max="10000" step="100">
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field-inline">
+              <input type="checkbox" checked id="td-nodeInstancing">
+              <label for="td-nodeInstancing">Node Instancing</label>
+            </div>
+          </div>
+          <button class="btn-primary btn-sm" onclick="applyThreeDConfig()">Apply 3D Config</button>
+          <div id="three-d-debug" class="debug-panel">
+            <div>Visible bodies: <span id="td-debug-bodies">-</span></div>
+            <div>Visible links: <span id="td-debug-links">-</span> | Labels: <span id="td-debug-labels">-</span></div>
+            <div>Caption limit: <span id="td-debug-caption-limit">-</span></div>
+          </div>
         </div>
       </details>
 
@@ -746,20 +844,82 @@
     <!-- ===== Main Area ===== -->
     <main class="main-area">
 
-      <!-- Toolbar -->
-      <div class="toolbar">
-        <span class="group-label">View</span>
-        <button class="btn-secondary btn-sm" onclick="zoomToFit()">Fit</button>
-        <button class="btn-secondary btn-sm" onclick="zoomIn()">+</button>
-        <button class="btn-secondary btn-sm" onclick="zoomOut()">−</button>
-        <button class="btn-secondary btn-sm" onclick="resetViewport()">Reset</button>
-        <div class="separator" id="delete-separator" style="display:none"></div>
-        <button class="btn-warning btn-sm" id="btn-delete-node" style="display:none" onclick="deleteSelectedNode()">Delete Node</button>
-        <button class="btn-warning btn-sm" id="btn-delete-link" style="display:none" onclick="deleteSelectedLink()">Delete Link</button>
-      </div>
-
-      <!-- Graph Canvas -->
       <div class="graph-container">
+        <div class="toolbar canvas-controls" role="toolbar" aria-label="Graph controls">
+          <div class="canvas-control-group">
+            <span class="group-label">View</span>
+            <div class="field-inline">
+              <label for="dimension-select">Dimension</label>
+              <select id="dimension-select" onchange="changeDimension(this.value)">
+                <option value="2d" selected>2D</option>
+                <option value="3d">3D</option>
+              </select>
+            </div>
+            <button class="btn-secondary btn-sm" onclick="zoomToFit()">Fit</button>
+            <button class="btn-secondary btn-sm" aria-label="Zoom in" onclick="zoomIn()">+</button>
+            <button class="btn-secondary btn-sm" aria-label="Zoom out" onclick="zoomOut()">−</button>
+            <button class="btn-secondary btn-sm" onclick="resetViewport()">Reset</button>
+          </div>
+          <div class="canvas-control-group">
+            <span class="group-label">Layout</span>
+            <div class="field-inline">
+              <label for="layout-select">Mode</label>
+              <select id="layout-select" onchange="changeLayout(this.value)">
+                <option value="force">Force</option>
+                <option value="tree">Tree</option>
+                <option value="radial">Radial</option>
+              </select>
+            </div>
+            <div class="field-inline">
+              <label for="direction-select">Direction</label>
+              <select id="direction-select" onchange="changeDirection(this.value)">
+                <option value="td">Top-Down</option>
+                <option value="bu">Bottom-Up</option>
+              </select>
+            </div>
+            <label class="field-inline" for="level-distance">Level
+              <input id="level-distance" type="number" value="80" min="30" max="500" step="10" oninput="changeSpacing()">
+            </label>
+            <label class="field-inline" for="node-spacing">Spacing
+              <input id="node-spacing" type="number" value="60" min="20" max="300" step="10" oninput="changeSpacing()">
+            </label>
+          </div>
+          <div class="canvas-control-group">
+            <span class="group-label">Behavior</span>
+            <label class="field-inline" for="animation-toggle">
+              <input type="checkbox" id="animation-toggle" onchange="toggleAnimation()">
+              Animation
+            </label>
+            <label class="field-inline" for="pin-toggle">
+              <input type="checkbox" id="pin-toggle" onchange="togglePin()">
+              Pin on drag
+            </label>
+          </div>
+          <div class="canvas-control-group">
+            <span class="group-label">Captions</span>
+            <label class="field-inline" for="caption-position-toggle">
+              <input type="checkbox" id="caption-position-toggle" checked>
+              Outside (2D)
+            </label>
+            <div class="field-inline">
+              <label for="caption-side">Side</label>
+              <select id="caption-side">
+                <option value="below">Below</option>
+                <option value="above" selected>Above</option>
+                <option value="left">Left</option>
+                <option value="right">Right</option>
+              </select>
+            </div>
+            <label class="field-inline" for="caption-gap">Gap
+              <input type="number" id="caption-gap" value="1" min="0" step="0.5" required>
+            </label>
+          </div>
+          <div class="canvas-control-group" id="selection-controls">
+            <span class="separator" id="delete-separator" style="display:none"></span>
+            <button class="btn-warning btn-sm" id="btn-delete-node" style="display:none" onclick="deleteSelectedNode()">Delete Selected Nodes</button>
+            <button class="btn-warning btn-sm" id="btn-delete-link" style="display:none" onclick="deleteSelectedLink()">Delete Selected Links</button>
+          </div>
+        </div>
         <falkordb-canvas id="graph"></falkordb-canvas>
       </div>
 
@@ -767,7 +927,10 @@
 
     <!-- ===== Status Bar ===== -->
     <footer class="status-bar">
-      <span id="selected-info">Click on a node or link to see details</span>
+      <div id="selected-info" aria-live="polite">
+        <span class="status-item">Click on a node or link to see details</span>
+      </div>
+      <span id="footer-message" aria-live="polite"></span>
       <span id="zoom-info"></span>
     </footer>
 
@@ -790,11 +953,12 @@
         <tr><td><code>getData()</code></td><td>Get current data (source format)</td></tr>
         <tr><td><code>getGraphData()</code></td><td>Get internal graph data (with x/y/size)</td></tr>
         <tr><td><code>refresh()</code></td><td>Repaint after mutating node/link properties</td></tr>
-        <tr><td><code>zoomToFit(padding?, filter?)</code></td><td>Fit all/filtered nodes in view</td></tr>
+        <tr><td><code>setDimension('2d' | '3d')</code></td><td>Switch renderer while retaining both mode configurations</td></tr>
+        <tr><td><code>zoomToFit(zoomMultiplier?, filter?)</code></td><td>Fit all/filtered nodes in view</td></tr>
         <tr><td><code>zoom(level)</code></td><td>Set zoom level</td></tr>
         <tr><td><code>getZoom()</code></td><td>Get current zoom level</td></tr>
-        <tr><td><code>setViewport({zoom, centerX, centerY})</code></td><td>Set viewport position and zoom</td></tr>
-        <tr><td><code>getViewport()</code></td><td>Get current viewport state</td></tr>
+        <tr><td><code>twoD.setViewport({zoom, centerX, centerY})</code></td><td>Set the 2D viewport position and zoom</td></tr>
+        <tr><td><code>twoD.getViewport()</code></td><td>Get the current 2D viewport state</td></tr>
         <tr><td><code>setLayout(mode)</code></td><td>'force' | 'tree' | 'radial'</td></tr>
         <tr><td><code>setLayoutOptions(opts)</code></td><td>Update layout-specific options</td></tr>
         <tr><td><code>setAnimation(enabled)</code></td><td>Enable/disable simulation</td></tr>
@@ -802,40 +966,55 @@
         <tr><td><code>setWidth(w) / setHeight(h)</code></td><td>Set canvas dimensions</td></tr>
         <tr><td><code>setBackgroundColor(color)</code></td><td>Set background</td></tr>
         <tr><td><code>setForegroundColor(color)</code></td><td>Set stroke color</td></tr>
-        <tr><td><code>getGraph()</code></td><td>Access force-graph instance</td></tr>
-        <tr><td><code>getCullingStats()</code></td><td>Get viewport culling stats</td></tr>
+        <tr><td><code>twoD.getGraph()</code></td><td>Access the 2D force-graph instance</td></tr>
+        <tr><td><code>twoD.getCullingStats()</code></td><td>Get 2D viewport culling stats</td></tr>
+        <tr><td><code>threeD.getGraph()</code></td><td>Access the 3D force-graph instance</td></tr>
+        <tr><td><code>threeD.getCameraState() / setCameraState(state)</code></td><td>Save or restore the 3D camera</td></tr>
+        <tr><td><code>threeD.getCullingStats()</code></td><td>Get 3D frustum visibility stats</td></tr>
         <tr><td><code>setDebug(enabled)</code></td><td>Enable/disable console debug logging</td></tr>
       </table>
 
-      <h4>Node Style (<code>nodeStyle</code>)</h4>
+      <h4>Shared <code>nodeStyle</code> and 2D <code>twoD.nodeStyle</code></h4>
       <table>
         <tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr>
-        <tr><td><code>fontFamily</code></td><td>string</td><td>'SofiaSans'</td><td>Font for node labels</td></tr>
-        <tr><td><code>fontWeightUnselected</code></td><td>number</td><td>400</td><td>Font weight (normal)</td></tr>
-        <tr><td><code>fontWeightSelected</code></td><td>number</td><td>700</td><td>Font weight (selected)</td></tr>
-        <tr><td><code>fontSize</code></td><td>number</td><td>2</td><td>Base font size (world units)</td></tr>
-        <tr><td><code>textFillRatio</code></td><td>number</td><td>0.85</td><td>Fraction of node radius text fills</td></tr>
-        <tr><td><code>strokeWidthSelected</code></td><td>number</td><td>1</td><td>Border width (selected)</td></tr>
-        <tr><td><code>strokeWidthUnselected</code></td><td>number</td><td>0.5</td><td>Border width (normal)</td></tr>
-        <tr><td><code>glowDuration</code></td><td>number</td><td>10000</td><td>Glow duration in ms</td></tr>
-        <tr><td><code>glowSpread</code></td><td>number</td><td>12</td><td>Glow radius in px</td></tr>
-        <tr><td><code>glowSteps</code></td><td>number</td><td>16</td><td>Gradient rings in glow</td></tr>
-        <tr><td><code>glowColor</code></td><td>[r,g,b]</td><td>[59,130,246]</td><td>Glow RGB color</td></tr>
-        <tr><td><code>glowMaxOpacity</code></td><td>number</td><td>0.6</td><td>Max glow opacity (0-1)</td></tr>
+        <tr><td><code>fontFamily</code></td><td>string</td><td>'SofiaSans'</td><td>Shared node-label font</td></tr>
+        <tr><td><code>nodeStyle.captionFontSize</code></td><td>number</td><td>6</td><td>Shared outside-caption size in world units for 2D and 3D; 2D inside captions keep their own fit controls</td></tr>
+        <tr><td><code>fontWeightUnselected</code></td><td>number</td><td>400</td><td>Shared unselected font weight</td></tr>
+        <tr><td><code>fontWeightSelected</code></td><td>number</td><td>700</td><td>Shared selected font weight</td></tr>
+        <tr><td><code>nodeStyle.strokeWidthUnselected</code></td><td>number</td><td>0.5</td><td>Shared node border width (2D screen pixels; 3D world units)</td></tr>
+        <tr><td><code>nodeStyle.strokeWidthSelected</code></td><td>number</td><td>1</td><td>Shared selected-node border width (2D screen pixels; 3D world units)</td></tr>
+        <tr><td><code>nodeStyle.selectedGlowColor</code></td><td>[r,g,b]</td><td>[59,130,246]</td><td>Persistent selected-node halo RGB color</td></tr>
+        <tr><td><code>nodeStyle.selectedGlowOpacity</code></td><td>number</td><td>0.8</td><td>Persistent selected-node halo opacity (0-1)</td></tr>
+        <tr><td><code>nodeStyle.selectedGlowSpread</code></td><td>number</td><td>12</td><td>Selected-node halo spread</td></tr>
+        <tr><td><code>nodeStyle.expansionGlow.color</code></td><td>[r,g,b]</td><td>[255,234,167]</td><td>Expansion pulse color</td></tr>
+        <tr><td><code>nodeStyle.expansionGlow.opacity</code></td><td>number</td><td>0.9</td><td>Expansion pulse peak opacity (0-1)</td></tr>
+        <tr><td><code>nodeStyle.expansionGlow.spread</code></td><td>number</td><td>10</td><td>Expansion pulse spread</td></tr>
+        <tr><td><code>nodeStyle.expansionGlow.spreadScale</code></td><td>number</td><td>0.9</td><td>Scale applied to expansion pulse spread (0-1)</td></tr>
+        <tr><td><code>nodeStyle.expansionGlow.duration</code></td><td>number</td><td>10000</td><td>Expansion pulse duration (ms)</td></tr>
+        <tr><td><code>twoD.nodeStyle.fontSize</code></td><td>number</td><td>6</td><td>Inside 2D caption size (world units); outside captions use shared nodeStyle.captionFontSize</td></tr>
+        <tr><td><code>twoD.nodeStyle.textFillRatio</code></td><td>number</td><td>0.85</td><td>Fit inside captions on one line within this fraction of the node radius; set to 0 for fixed-size wrapping.</td></tr>
+        <tr><td><code>twoD.nodeStyle.captionPosition</code></td><td>'inside' | 'above' | 'below' | 'left' | 'right'</td><td>'above'</td><td>2D caption placement. Outside captions use the canvas foreground color.</td></tr>
+        <tr><td><code>twoD.nodeStyle.captionGap</code></td><td>number</td><td>1</td><td>Non-negative gap between the node border and outside caption, in world units.</td></tr>
       </table>
 
-      <h4>Link Style (<code>linkStyle</code>)</h4>
+      <h4>Shared <code>linkStyle</code> and 2D <code>twoD.linkStyle</code></h4>
       <table>
         <tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr>
-        <tr><td><code>fontFamily</code></td><td>string</td><td>'SofiaSans'</td><td>Font for link labels</td></tr>
-        <tr><td><code>fontWeightUnselected</code></td><td>number</td><td>400</td><td>Weight (normal)</td></tr>
-        <tr><td><code>fontWeightSelected</code></td><td>number</td><td>700</td><td>Weight (selected)</td></tr>
-        <tr><td><code>arrowWidthRatio</code></td><td>number</td><td>1.6</td><td>Arrow width/height ratio</td></tr>
-        <tr><td><code>arrowNotchRatio</code></td><td>number</td><td>0.2</td><td>Arrow notch depth</td></tr>
-        <tr><td><code>selfLoopCurveFactor</code></td><td>number</td><td>11.67</td><td>Self-loop curvature</td></tr>
-        <tr><td><code>parallelEdgeCurveMultiplier</code></td><td>number</td><td>0.4</td><td>Parallel edge spread</td></tr>
-        <tr><td><code>labelBackgroundPadding</code></td><td>number</td><td>0.3</td><td>Label BG padding</td></tr>
-        <tr><td><code>edgeGap</code></td><td>number</td><td>2</td><td>Gap between edge and node</td></tr>
+        <tr><td><code>fontFamily</code></td><td>string</td><td>'SofiaSans'</td><td>Shared link-label font</td></tr>
+        <tr><td><code>fontSize</code></td><td>number</td><td>6</td><td>Default link label size in world units; a link's own fontSize overrides it</td></tr>
+        <tr><td><code>fontWeightUnselected</code></td><td>number</td><td>400</td><td>Shared unselected font weight</td></tr>
+        <tr><td><code>fontWeightSelected</code></td><td>number</td><td>700</td><td>Shared selected font weight</td></tr>
+        <tr><td><code>linkStyle.edgeGap</code></td><td>number</td><td>2</td><td>Shared gap between link endpoints and node borders, in graph/world units</td></tr>
+        <tr><td><code>linkStyle.selectedGlowColor</code></td><td>[r,g,b]</td><td>[59,130,246]</td><td>Persistent selected/hovered link and arrowhead halo color</td></tr>
+        <tr><td><code>linkStyle.selectedGlowOpacity</code></td><td>number</td><td>0.8</td><td>Persistent selected/hovered link and arrowhead halo opacity (0-1)</td></tr>
+        <tr><td><code>linkStyle.selectedGlowSpread</code></td><td>number</td><td>6</td><td>Selected/hovered link and arrowhead halo spread (2D pixels / 3D world units)</td></tr>
+        <tr><td><code>twoD.linkStyle.arrowWidthRatio</code></td><td>number</td><td>1.6</td><td>2D arrow width/height ratio</td></tr>
+        <tr><td><code>twoD.linkStyle.arrowNotchRatio</code></td><td>number</td><td>0.2</td><td>2D arrow notch depth</td></tr>
+        <tr><td><code>twoD.linkStyle.selfLoopCurveFactor</code></td><td>number</td><td>11.67</td><td>2D self-loop curvature</td></tr>
+        <tr><td><code>twoD.linkStyle.parallelEdgeCurveMultiplier</code></td><td>number</td><td>0.4</td><td>2D parallel edge spread</td></tr>
+        <tr><td><code>twoD.linkStyle.labelBackgroundPadding</code></td><td>number</td><td>0.3</td><td>2D label background padding</td></tr>
+        <tr><td><code>twoD.linkStyle.widthUnselected</code></td><td>number</td><td>1</td><td>Fallback 2D width in screen pixels when a link has no own width</td></tr>
+        <tr><td><code>twoD.linkStyle.widthSelected</code></td><td>number</td><td>unset</td><td>Optional selected 2D width in screen pixels; otherwise selection scaling is used</td></tr>
       </table>
 
       <h4>Simulation (<code>simulation</code>)</h4>
@@ -848,7 +1027,7 @@
         <tr><td><code>warmupTicks</code></td><td>number</td><td>300</td><td>Pre-display ticks</td></tr>
       </table>
 
-      <h4>Interaction (<code>interaction</code>)</h4>
+      <h4>Shared <code>interaction</code> and <code>twoD.interaction</code></h4>
       <table>
         <tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr>
         <tr><td><code>tooltipFontSize</code></td><td>number</td><td>12</td><td>Tooltip text size (px)</td></tr>
@@ -856,20 +1035,29 @@
         <tr><td><code>tooltipBorderRadius</code></td><td>string</td><td>'4px'</td><td>Tooltip border radius</td></tr>
         <tr><td><code>tooltipZIndex</code></td><td>number</td><td>1000</td><td>Tooltip z-index</td></tr>
         <tr><td><code>zoomToFitPadding</code></td><td>number</td><td>0.1</td><td>Padding fraction for fit</td></tr>
-        <tr><td><code>zoomToFitDelay</code></td><td>number</td><td>50</td><td>Auto-fit delay (ms)</td></tr>
-        <tr><td><code>linkHitWidth</code></td><td>number</td><td>10</td><td>Link click area (px)</td></tr>
+        <tr><td><code>twoD.interaction.zoomToFitDelay</code></td><td>number</td><td>50</td><td>2D auto-fit delay (ms)</td></tr>
+        <tr><td><code>twoD.interaction.linkHitWidth</code></td><td>number</td><td>10</td><td>2D link click area (px)</td></tr>
         <tr><td><code>contrastThreshold</code></td><td>number</td><td>0.5</td><td>Text contrast threshold</td></tr>
       </table>
 
-      <h4>Large Graph (<code>largeGraph</code>)</h4>
+      <h4>Shared Large Graph (<code>largeGraph</code>)</h4>
       <table>
         <tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr>
-        <tr><td><code>enabled</code></td><td>boolean</td><td>true</td><td>Enable viewport culling</td></tr>
+        <tr><td><code>enabled</code></td><td>boolean</td><td>true</td><td>Enable CPU-side culling and low-zoom optimizations in either dimension</td></tr>
         <tr><td><code>viewportPadding</code></td><td>number</td><td>0</td><td>Extra cull padding (world units)</td></tr>
-        <tr><td><code>lowZoomThreshold</code></td><td>number</td><td>1</td><td>Skip details at this zoom or below</td></tr>
+        <tr><td><code>lowZoomThreshold</code></td><td>number</td><td>1</td><td>Skip details at this zoom or below in either dimension</td></tr>
         <tr><td><code>skipLabelsAtLowZoom</code></td><td>boolean</td><td>true</td><td>Skip node labels</td></tr>
         <tr><td><code>skipArrowsAtLowZoom</code></td><td>boolean</td><td>true</td><td>Skip arrowheads</td></tr>
         <tr><td><code>skipLinkLabelsAtLowZoom</code></td><td>boolean</td><td>true</td><td>Skip link labels</td></tr>
+      </table>
+
+      <h4>3D (<code>threeD</code>)</h4>
+      <table>
+        <tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr>
+        <tr><td><code>linkWidth</code></td><td>number</td><td>0</td><td>Unselected tube width in world units; zero uses the hairline default.</td></tr>
+        <tr><td><code>linkWidthSelected</code></td><td>number</td><td>unset</td><td>Optional selected tube width in world units; otherwise existing selection scaling is used.</td></tr>
+        <tr><td><code>threeD.largeGraph.maxLabeledElements</code></td><td>number</td><td>1000</td><td>Maximum number of node/link elements with individual captions.</td></tr>
+        <tr><td><code>threeD.largeGraph.nodeInstancing</code></td><td>boolean</td><td>true</td><td>Batch eligible opaque node bodies at 1,000+ nodes.</td></tr>
       </table>
 
       <h4>Top-Level Config</h4>
@@ -885,7 +1073,10 @@
         <tr><td><code>layoutMode</code></td><td>string</td><td>'force'</td><td>Layout algorithm</td></tr>
         <tr><td><code>isNodeSelected</code></td><td>function</td><td>undefined</td><td>(node) => boolean</td></tr>
         <tr><td><code>isLinkSelected</code></td><td>function</td><td>undefined</td><td>(link) => boolean</td></tr>
-        <tr><td><code>linkLineDash</code></td><td>function</td><td>undefined</td><td>(link) => number[]</td></tr>
+        <tr><td><code>largeGraph</code></td><td>object</td><td>{}</td><td>Shared culling and low-zoom settings for both dimensions</td></tr>
+        <tr><td><code>twoD.linkLineDash</code></td><td>function</td><td>undefined</td><td>(link) => number[]</td></tr>
+        <tr><td><code>twoD</code></td><td>object</td><td>{}</td><td>2D-only styles, renderers, and interaction options</td></tr>
+        <tr><td><code>threeD</code></td><td>object</td><td>{}</td><td>3D-only renderers, tuning, and link styles</td></tr>
       </table>
 
       <h4>Layout Options (<code>layoutOptions</code>)</h4>
@@ -922,19 +1113,19 @@
       <h4>Data Format</h4>
       <pre>{
   nodes: [{
-    id: number | string,
+    id: number,
     labels: string[],
     data: Record&lt;string, any&gt;,
     visible: boolean,
     color: string,
-    size?: number,           // Radius in world units (default: 9)
-    shape?: 'circle' | 'square',  // Node outline (default: 'circle')
+    size?: number,           // Circle/sphere radius, or half square/cube side, in world units (default: 9)
+    shape?: 'circle' | 'square',  // Circle/sphere or square/cube (default: 'circle')
     expand?: boolean,
   }],
   links: [{
-    id: number | string,
-    source: number | string,
-    target: number | string,
+    id: number,
+    source: number,
+    target: number,
     relationship: string,
     data: Record&lt;string, any&gt;,
     color: string,
@@ -950,7 +1141,13 @@
     {
       "imports": {
         "d3": "https://cdn.jsdelivr.net/npm/d3@7.9.0/+esm",
-        "force-graph": "https://cdn.jsdelivr.net/npm/force-graph@1.51.0/+esm"
+        "force-graph": "https://cdn.jsdelivr.net/npm/force-graph@1.51.0/+esm",
+        "3d-force-graph": "https://esm.sh/3d-force-graph@1.80.1?external=three",
+        "three": "https://esm.sh/three@0.186.1",
+        "three/webgpu": "https://esm.sh/three@0.186.1/webgpu",
+        "three/tsl": "https://esm.sh/three@0.186.1/tsl",
+        "three/addons/": "https://esm.sh/three@0.186.1/examples/jsm/",
+        "three/examples/": "https://esm.sh/three@0.186.1/examples/"
       }
     }
   </script>
@@ -959,6 +1156,7 @@
     import '../dist/index.js';
 
     let canvas;
+    let activeDimension = '2d';
 
     // ===== Color Utilities =====
     const labelColors = {};
@@ -1118,36 +1316,81 @@
 
     // ===== Config Apply Handlers =====
     window.applyNodeStyle = () => {
+      const captionFontSize = document.getElementById('ns-captionFontSize');
+      const selectedGlowOpacity = document.getElementById('ns-selectedGlowOpacity');
+      const selectedGlowSpread = document.getElementById('ns-selectedGlowSpread');
+      const expansionGlowOpacity = document.getElementById('ns-expansionGlowOpacity');
+      const expansionGlowSpread = document.getElementById('ns-expansionGlowSpread');
+      const expansionGlowSpreadScale = document.getElementById('ns-expansionGlowSpreadScale');
+      const expansionGlowDuration = document.getElementById('ns-expansionGlowDuration');
+      if (![captionFontSize, selectedGlowOpacity, selectedGlowSpread, expansionGlowOpacity,
+        expansionGlowSpread, expansionGlowSpreadScale, expansionGlowDuration]
+        .every(input => input.reportValidity())) return;
       canvas.setConfig({
         nodeStyle: {
           fontFamily: document.getElementById('ns-fontFamily').value,
+          captionFontSize: captionFontSize.valueAsNumber,
           fontWeightUnselected: parseInt(document.getElementById('ns-fontWeightUnselected').value),
           fontWeightSelected: parseInt(document.getElementById('ns-fontWeightSelected').value),
-          fontSize: parseFloat(document.getElementById('ns-fontSize').value),
-          textFillRatio: parseFloat(document.getElementById('ns-textFillRatio').value),
-          strokeWidthSelected: parseFloat(document.getElementById('ns-strokeWidthSelected').value),
           strokeWidthUnselected: parseFloat(document.getElementById('ns-strokeWidthUnselected').value),
-          glowDuration: parseInt(document.getElementById('ns-glowDuration').value),
-          glowSpread: parseInt(document.getElementById('ns-glowSpread').value),
-          glowSteps: parseInt(document.getElementById('ns-glowSteps').value),
-          glowColor: hexToRgb(document.getElementById('ns-glowColor').value),
-          glowMaxOpacity: parseFloat(document.getElementById('ns-glowMaxOpacity').value),
-        }
+          strokeWidthSelected: parseFloat(document.getElementById('ns-strokeWidthSelected').value),
+          selectedGlowColor: hexToRgb(document.getElementById('ns-selectedGlowColor').value),
+          selectedGlowOpacity: selectedGlowOpacity.valueAsNumber,
+          selectedGlowSpread: selectedGlowSpread.valueAsNumber,
+          expansionGlow: {
+            color: hexToRgb(document.getElementById('ns-expansionGlowColor').value),
+            opacity: expansionGlowOpacity.valueAsNumber,
+            spread: expansionGlowSpread.valueAsNumber,
+            spreadScale: expansionGlowSpreadScale.valueAsNumber / 100,
+            duration: expansionGlowDuration.valueAsNumber,
+          },
+        },
+      });
+    };
+
+    window.applyTwoDNodeStyle = () => {
+      const fontSize = document.getElementById('ns-fontSize');
+      if (!fontSize.reportValidity()) return;
+      canvas.setConfig({
+        twoD: {
+          nodeStyle: {
+            fontSize: fontSize.valueAsNumber,
+            textFillRatio: parseFloat(document.getElementById('ns-textFillRatio').value),
+          },
+        },
       });
     };
 
     window.applyLinkStyle = () => {
+      const fontSize = document.getElementById('ls-fontSize');
+      const selectedGlowOpacity = document.getElementById('ls-selectedGlowOpacity');
+      const selectedGlowSpread = document.getElementById('ls-selectedGlowSpread');
+      if (![fontSize, selectedGlowOpacity, selectedGlowSpread].every(input => input.reportValidity())) return;
       canvas.setConfig({
         linkStyle: {
           fontFamily: document.getElementById('ls-fontFamily').value,
+          fontSize: fontSize.valueAsNumber,
           fontWeightUnselected: parseInt(document.getElementById('ls-fontWeightUnselected').value),
           fontWeightSelected: parseInt(document.getElementById('ls-fontWeightSelected').value),
-          arrowWidthRatio: parseFloat(document.getElementById('ls-arrowWidthRatio').value),
-          arrowNotchRatio: parseFloat(document.getElementById('ls-arrowNotchRatio').value),
-          selfLoopCurveFactor: parseFloat(document.getElementById('ls-selfLoopCurveFactor').value),
-          parallelEdgeCurveMultiplier: parseFloat(document.getElementById('ls-parallelEdgeCurveMultiplier').value),
-          labelBackgroundPadding: parseFloat(document.getElementById('ls-labelBackgroundPadding').value),
-        }
+          edgeGap: parseFloat(document.getElementById('edge-gap').value),
+          selectedGlowColor: hexToRgb(document.getElementById('ls-selectedGlowColor').value),
+          selectedGlowOpacity: selectedGlowOpacity.valueAsNumber,
+          selectedGlowSpread: selectedGlowSpread.valueAsNumber,
+        },
+      });
+    };
+
+    window.applyTwoDLinkStyle = () => {
+      canvas.setConfig({
+        twoD: {
+          linkStyle: {
+            arrowWidthRatio: parseFloat(document.getElementById('ls-arrowWidthRatio').value),
+            arrowNotchRatio: parseFloat(document.getElementById('ls-arrowNotchRatio').value),
+            selfLoopCurveFactor: parseFloat(document.getElementById('ls-selfLoopCurveFactor').value),
+            parallelEdgeCurveMultiplier: parseFloat(document.getElementById('ls-parallelEdgeCurveMultiplier').value),
+            labelBackgroundPadding: parseFloat(document.getElementById('ls-labelBackgroundPadding').value),
+          },
+        },
       });
     };
 
@@ -1171,10 +1414,19 @@
           tooltipBorderRadius: document.getElementById('int-tooltipBorderRadius').value,
           tooltipZIndex: parseInt(document.getElementById('int-tooltipZIndex').value),
           zoomToFitPadding: parseFloat(document.getElementById('int-zoomToFitPadding').value),
-          zoomToFitDelay: parseInt(document.getElementById('int-zoomToFitDelay').value),
-          linkHitWidth: parseInt(document.getElementById('int-linkHitWidth').value),
           contrastThreshold: parseFloat(document.getElementById('int-contrastThreshold').value),
-        }
+        },
+      });
+    };
+
+    window.applyTwoDInteraction = () => {
+      canvas.setConfig({
+        twoD: {
+          interaction: {
+            zoomToFitDelay: parseInt(document.getElementById('int-zoomToFitDelay').value),
+            linkHitWidth: parseInt(document.getElementById('int-linkHitWidth').value),
+          },
+        },
       });
     };
 
@@ -1188,9 +1440,9 @@
           skipLabelsAtLowZoom: document.getElementById('lg-skipLabelsAtLowZoom').checked,
           skipArrowsAtLowZoom: document.getElementById('lg-skipArrowsAtLowZoom').checked,
           skipLinkLabelsAtLowZoom: document.getElementById('lg-skipLinkLabelsAtLowZoom').checked,
-        }
+        },
       });
-      if (enabled && !lgDebugInterval) {
+      if (enabled && canvas.getDimension() === '2d' && !lgDebugInterval) {
         lgDebugInterval = setInterval(window.updateLgDebug, 200);
         window.updateLgDebug();
       } else if (!enabled && lgDebugInterval) {
@@ -1198,6 +1450,19 @@
         lgDebugInterval = null;
         document.getElementById('lg-debug').classList.remove('visible');
       }
+    };
+
+    window.applyThreeDConfig = () => {
+      canvas.setConfig({
+        threeD: {
+          linkWidth: parseFloat(document.getElementById('td-linkWidth').value),
+          largeGraph: {
+            maxLabeledElements: parseInt(document.getElementById('td-maxLabeledElements').value),
+            nodeInstancing: document.getElementById('td-nodeInstancing').checked,
+          },
+        },
+      });
+      window.updateThreeDDebug();
     };
 
     window.applyColors = () => {
@@ -1275,38 +1540,220 @@
     };
 
     // --- Selection state ---
-    let selectedNode = null;
-    let selectedLink = null;
+    let selectedElements = [];
+    let hoveredNode = null;
+    let hoveredLink = null;
+    let pendingNodeClick = null;
+    const NODE_CLICK_DELAY_MS = 300;
+
+    function isLink(element) {
+      return 'source' in element;
+    }
+
+    function getEndpointId(endpoint) {
+      return typeof endpoint === 'object' && endpoint !== null ? endpoint.id : endpoint;
+    }
+
+    function getSelectedNodes() {
+      return selectedElements.filter((element) => !isLink(element));
+    }
+
+    function getSelectedLinks() {
+      return selectedElements.filter(isLink);
+    }
+
+    function updateSelection(element, additive) {
+      if (!additive) {
+        selectedElements = [element];
+        return;
+      }
+
+      const alreadySelected = selectedElements.find((selected) => (
+        isLink(selected) === isLink(element) && selected.id === element.id
+      ));
+      selectedElements = alreadySelected
+        ? selectedElements.filter((selected) => selected !== alreadySelected)
+        : [...selectedElements, element];
+    }
+
+    function selectElement(element, additive) {
+      updateSelection(element, additive);
+      updateDeleteButtons();
+      updateSelectionStyles();
+      updateInteractionInfo();
+    }
+
+    function clearPendingNodeClick() {
+      if (!pendingNodeClick) return;
+      clearTimeout(pendingNodeClick.timer);
+      pendingNodeClick = null;
+    }
+
+    function flushPendingNodeClick() {
+      const pendingClick = pendingNodeClick;
+      if (!pendingClick) return;
+      clearTimeout(pendingClick.timer);
+      pendingNodeClick = null;
+      pendingClick.select();
+    }
 
     function updateDeleteButtons() {
       const sep = document.getElementById('delete-separator');
       const btnNode = document.getElementById('btn-delete-node');
       const btnLink = document.getElementById('btn-delete-link');
-      btnNode.style.display = selectedNode ? '' : 'none';
-      btnLink.style.display = selectedLink ? '' : 'none';
-      sep.style.display = (selectedNode || selectedLink) ? '' : 'none';
+      const hasSelectedNodes = getSelectedNodes().length > 0;
+      const hasSelectedLinks = getSelectedLinks().length > 0;
+      btnNode.style.display = hasSelectedNodes ? '' : 'none';
+      btnLink.style.display = hasSelectedLinks ? '' : 'none';
+      sep.style.display = (hasSelectedNodes || hasSelectedLinks) ? '' : 'none';
     }
 
-    window.deleteSelectedNode = () => {
-      if (!selectedNode) return;
-      const data = canvas.getData();
-      const id = selectedNode.id;
-      data.nodes = data.nodes.filter(n => n.id !== id);
-      data.links = data.links.filter(l => l.source !== id && l.target !== id);
-      selectedNode = null;
-      updateDeleteButtons();
-      canvas.setGraphData(data);
-    };
+    function updateSelectionStyles() {
+      canvas.setConfig({
+        isNodeSelected: (node) => Boolean(
+          selectedElements.some((element) => !isLink(element) && node.id === element.id)
+          || (hoveredNode && node.id === hoveredNode.id)
+        ),
+        isLinkSelected: (link) => Boolean(
+          selectedElements.some((element) => isLink(element) && link.id === element.id)
+          || (hoveredLink && link.id === hoveredLink.id)
+        ),
+      });
+    }
 
-    window.deleteSelectedLink = () => {
-      if (!selectedLink) return;
+    function updateInteractionInfo() {
+      const info = document.getElementById('selected-info');
+      const entries = [];
+      if (hoveredNode) entries.push(`Hovered node: ${hoveredNode.data.name || hoveredNode.id}`);
+      else if (hoveredLink) entries.push(`Hovered link: ${hoveredLink.relationship}`);
+      if (selectedElements.length > 0) {
+        const selectedNames = selectedElements.map((element) => (
+          isLink(element) ? element.relationship : element.data.name || element.id
+        ));
+        entries.push(`Selected: ${selectedNames.join(', ')}`);
+      }
+      const expandedNodes = canvas.getGraphData().nodes.filter((node) => node.expand?.[0]);
+      if (expandedNodes.length > 0) {
+        const expandedNames = expandedNodes.map((node) => node.data.name || node.id);
+        entries.push(`Expanded: ${expandedNames.join(', ')}`);
+      }
+      const visibleEntries = entries.length > 0
+        ? entries
+        : ['Click on a node or link to see details'];
+      info.replaceChildren(...visibleEntries.map((entry) => {
+        const item = document.createElement('span');
+        item.className = 'status-item';
+        item.textContent = entry;
+        return item;
+      }));
+    }
+
+    function setFooterMessage(message) {
+      document.getElementById('footer-message').textContent = message;
+    }
+
+    function toggleNodeExpansion(node) {
+      const expanded = !node.expand[0];
+      node.expand = [expanded, new Date()];
+      canvas.refresh();
+      updateInteractionInfo();
+    }
+
+    function handleNodeClick(node, event) {
+      if (pendingNodeClick?.nodeId === node.id) {
+        clearPendingNodeClick();
+        toggleNodeExpansion(node);
+        return;
+      }
+      flushPendingNodeClick();
+      const additive = event.ctrlKey || event.shiftKey;
+      const pendingClick = {
+        nodeId: node.id,
+        timer: null,
+        select: () => selectElement(node, additive),
+      };
+      pendingClick.timer = setTimeout(() => {
+        if (pendingNodeClick !== pendingClick) return;
+        pendingNodeClick = null;
+        pendingClick.select();
+      }, NODE_CLICK_DELAY_MS);
+      pendingNodeClick = pendingClick;
+    }
+
+    function handleLinkClick(link, event) {
+      flushPendingNodeClick();
+      selectElement(link, event.ctrlKey || event.shiftKey);
+    }
+
+    function handleBackgroundClick(event) {
+      if (event?.ctrlKey || event?.shiftKey) {
+        flushPendingNodeClick();
+        return;
+      }
+      clearPendingNodeClick();
+      selectedElements = [];
+      updateDeleteButtons();
+      updateSelectionStyles();
+      updateInteractionInfo();
+    }
+
+    function deleteSelectedNode() {
+      const selectedNodes = getSelectedNodes();
+      if (selectedNodes.length === 0) return;
       const data = canvas.getData();
-      const id = selectedLink.id;
-      data.links = data.links.filter(l => l.id !== id);
-      selectedLink = null;
+      const ids = new Set(selectedNodes.map((node) => node.id));
+      data.nodes = data.nodes.filter((node) => !ids.has(node.id));
+      data.links = data.links.filter((link) => (
+        !ids.has(getEndpointId(link.source)) && !ids.has(getEndpointId(link.target))
+      ));
+      selectedElements = selectedElements.filter((element) => (
+        isLink(element)
+          ? !ids.has(getEndpointId(element.source)) && !ids.has(getEndpointId(element.target))
+          : !ids.has(element.id)
+      ));
       updateDeleteButtons();
       canvas.setGraphData(data);
-    };
+      updateSelectionStyles();
+      updateInteractionInfo();
+    }
+
+    function deleteSelectedLink() {
+      const selectedLinks = getSelectedLinks();
+      if (selectedLinks.length === 0) return;
+      const data = canvas.getData();
+      const ids = new Set(selectedLinks.map((link) => link.id));
+      data.links = data.links.filter((link) => !ids.has(link.id));
+      selectedElements = selectedElements.filter((element) => (
+        !isLink(element) || !ids.has(element.id)
+      ));
+      updateDeleteButtons();
+      canvas.setGraphData(data);
+      updateSelectionStyles();
+      updateInteractionInfo();
+    }
+
+    function deleteSelection() {
+      if (selectedElements.length === 0) return;
+      const selectedNodes = getSelectedNodes();
+      const selectedLinks = getSelectedLinks();
+      const nodeIds = new Set(selectedNodes.map((node) => node.id));
+      const linkIds = new Set(selectedLinks.map((link) => link.id));
+      const data = canvas.getData();
+      data.nodes = data.nodes.filter((node) => !nodeIds.has(node.id));
+      data.links = data.links.filter((link) => (
+        !linkIds.has(link.id)
+        && !nodeIds.has(getEndpointId(link.source))
+        && !nodeIds.has(getEndpointId(link.target))
+      ));
+      selectedElements = [];
+      updateDeleteButtons();
+      canvas.setGraphData(data);
+      updateSelectionStyles();
+      updateInteractionInfo();
+    }
+
+    window.deleteSelectedNode = deleteSelectedNode;
+    window.deleteSelectedLink = deleteSelectedLink;
 
     window.duplicateGraph = () => {
       const data = canvas.getData();
@@ -1325,7 +1772,21 @@
     window.zoomToFit = () => { canvas.zoomToFit(); };
     window.zoomIn = () => { canvas.zoom(canvas.getZoom() * 1.5); };
     window.zoomOut = () => { canvas.zoom(canvas.getZoom() / 1.5); };
-    window.resetViewport = () => { canvas.setViewport({ zoom: 1, centerX: 0, centerY: 0 }); };
+    window.resetViewport = () => {
+      if (canvas.getDimension() === '3d') canvas.zoomToFit();
+      else canvas.twoD.setViewport({ zoom: 1, centerX: 0, centerY: 0 });
+    };
+
+    window.changeDimension = async (dimension) => {
+      try {
+        await canvas.setDimension(dimension);
+        setFooterMessage(`Showing ${dimension.toUpperCase()}`);
+      } catch (error) {
+        setFooterMessage(`Could not switch to ${dimension.toUpperCase()}: ${error.message}`);
+        console.error('Dimension switch error:', error);
+      }
+      updateDimensionControls();
+    };
 
     // ===== Style Actions =====
     window.randomizeAllColors = () => {
@@ -1350,7 +1811,7 @@
     };
 
     window.reheatSim = () => {
-      const fg = canvas.getGraph();
+      const fg = canvas.twoD.getGraph();
       if (fg) {
         canvas.setAnimation(true);
         document.getElementById('animation-toggle').checked = true;
@@ -1363,12 +1824,12 @@
 
     window.updateLgDebug = () => {
       const debugEl = document.getElementById('lg-debug');
-      if (!document.getElementById('lg-enabled').checked) {
+      if (activeDimension !== '2d' || canvas.getDimension() !== '2d' || !document.getElementById('lg-enabled').checked) {
         debugEl.classList.remove('visible');
         return;
       }
       debugEl.classList.add('visible');
-      const stats = canvas.getCullingStats();
+      const stats = canvas.twoD.getCullingStats();
       const threshold = parseFloat(document.getElementById('lg-lowZoomThreshold').value) || 0.5;
       document.getElementById('lg-debug-zoom').textContent = stats.zoom.toFixed(3);
       document.getElementById('lg-debug-culling-zoom').textContent = stats.zoom.toFixed(3);
@@ -1378,17 +1839,34 @@
       document.getElementById('lg-debug-links').textContent = `${stats.visibleLinks}/${stats.totalLinks}`;
     };
 
+    window.updateThreeDDebug = () => {
+      const debugEl = document.getElementById('three-d-debug');
+      if (activeDimension !== '3d' || canvas.getDimension() !== '3d') {
+        debugEl.classList.remove('visible');
+        return;
+      }
+      debugEl.classList.add('visible');
+      const stats = canvas.threeD.getCullingStats();
+      document.getElementById('td-debug-bodies').textContent =
+        `${stats.frustumVisibleNodeBodies}/${stats.totalNodeBodies}`;
+      document.getElementById('td-debug-links').textContent =
+        `${stats.frustumVisibleLinks}/${stats.totalLinks}`;
+      document.getElementById('td-debug-labels').textContent =
+        `${stats.frustumVisibleNodeCaptions}/${stats.totalNodeCaptions} nodes, ${stats.frustumVisibleLinkLabels}/${stats.totalLinkLabels} links`;
+      document.getElementById('td-debug-caption-limit').textContent =
+        stats.captionLimitEnabled ? 'enabled' : 'disabled';
+    };
+
     // ===== Query =====
     window.sendQuery = async () => {
       const apiKey = document.getElementById('api-key').value.trim();
       const domain = document.getElementById('domain-input').value.trim() || 'https://browser.falkordb.com';
       const graphName = document.getElementById('graph-name').value.trim();
       const query = document.getElementById('query-input').value.trim();
-
       if (!graphName || !query) { alert('Provide both a graph name and a query.'); return; }
       saveToStorage();
 
-      document.getElementById('selected-info').textContent = 'Sending query...';
+      setFooterMessage('Sending query...');
       const graphData = { nodes: [], links: [] };
       const base = domain.replace(/\/+$/, '');
       const url = `${base}/api/graph/${encodeURIComponent(graphName)}?query=${encodeURIComponent(query)}`;
@@ -1447,9 +1925,9 @@
         }
 
         canvas.setData(graphData);
-        document.getElementById('selected-info').textContent = `Loaded ${graphData.nodes.length} nodes and ${graphData.links.length} links`;
+        setFooterMessage(`Loaded ${graphData.nodes.length} nodes and ${graphData.links.length} links`);
       } catch (error) {
-        document.getElementById('selected-info').textContent = `Error: ${error.message}`;
+        setFooterMessage(`Error: ${error.message}`);
         console.error('Query error:', error);
       }
     };
@@ -1457,6 +1935,47 @@
     // ===== Initialization =====
     canvas = document.getElementById('graph');
     await customElements.whenDefined('falkordb-canvas');
+
+    const captionPositionToggle = document.getElementById('caption-position-toggle');
+    const captionSide = document.getElementById('caption-side');
+    const captionGap = document.getElementById('caption-gap');
+    const dimensionSelect = document.getElementById('dimension-select');
+    function updateDimensionControls() {
+      const isTwoD = canvas.getDimension() === '2d';
+      const captionOptionsEnabled = isTwoD && captionPositionToggle.checked;
+      dimensionSelect.value = canvas.getDimension();
+      captionPositionToggle.disabled = !isTwoD;
+      [captionSide, captionGap].forEach((control) => {
+        control.disabled = !captionOptionsEnabled;
+      });
+      if (isTwoD) {
+        if (document.getElementById('lg-enabled').checked && !lgDebugInterval) {
+          lgDebugInterval = setInterval(window.updateLgDebug, 200);
+        }
+        window.updateLgDebug();
+      } else {
+        if (lgDebugInterval) {
+          clearInterval(lgDebugInterval);
+          lgDebugInterval = null;
+        }
+        document.getElementById('lg-debug').classList.remove('visible');
+      }
+      window.updateThreeDDebug();
+    }
+
+    captionPositionToggle.addEventListener('change', () => {
+      [captionSide, captionGap].forEach((control) => {
+        control.disabled = !captionPositionToggle.checked;
+      });
+      canvas.setConfig({ twoD: { nodeStyle: { captionPosition: captionPositionToggle.checked ? captionSide.value : 'inside' } } });
+    });
+    captionSide.addEventListener('change', () => {
+      canvas.setConfig({ twoD: { nodeStyle: { captionPosition: captionSide.value } } });
+    });
+    captionGap.addEventListener('change', () => {
+      if (!captionGap.reportValidity()) return;
+      canvas.setConfig({ twoD: { nodeStyle: { captionGap: captionGap.valueAsNumber } } });
+    });
 
     const graphContainer = document.querySelector('.graph-container');
     canvas.setWidth(graphContainer.clientWidth);
@@ -1478,29 +1997,32 @@
     ro.observe(graphContainer);
 
     canvas.setConfig({
-      isNodeSelected: (node) => selectedNode && node.id === selectedNode.id,
-      isLinkSelected: (link) => selectedLink && link.id === selectedLink.id,
+      isNodeSelected: (node) => Boolean(
+        selectedElements.some((element) => !isLink(element) && node.id === element.id)
+        || (hoveredNode && node.id === hoveredNode.id)
+      ),
+      isLinkSelected: (link) => Boolean(
+        selectedElements.some((element) => isLink(element) && link.id === element.id)
+        || (hoveredLink && link.id === hoveredLink.id)
+      ),
       eventHandlers: {
-        onNodeClick: (node) => {
-          selectedNode = node;
-          selectedLink = null;
-          updateDeleteButtons();
-          document.getElementById('selected-info').textContent = `Node: ${node.data.name || node.id} (${node.labels.join(', ')})`;
+        onNodeClick: handleNodeClick,
+        onLinkClick: handleLinkClick,
+        onBackgroundClick: handleBackgroundClick,
+        onNodeHover: (node) => {
+          hoveredNode = node;
+          if (node) hoveredLink = null;
+          document.body.style.cursor = node || hoveredLink ? 'pointer' : 'default';
+          updateSelectionStyles();
+          updateInteractionInfo();
         },
-        onLinkClick: (link) => {
-          selectedLink = link;
-          selectedNode = null;
-          updateDeleteButtons();
-          document.getElementById('selected-info').textContent = `Link: ${link.relationship}`;
+        onLinkHover: (link) => {
+          hoveredLink = link;
+          if (link) hoveredNode = null;
+          document.body.style.cursor = link || hoveredNode ? 'pointer' : 'default';
+          updateSelectionStyles();
+          updateInteractionInfo();
         },
-        onBackgroundClick: () => {
-          selectedNode = null;
-          selectedLink = null;
-          updateDeleteButtons();
-          document.getElementById('selected-info').textContent = 'Click on a node or link to see details';
-        },
-        onNodeHover: (node) => { document.body.style.cursor = node ? 'pointer' : 'default'; },
-        onLinkHover: (link) => { document.body.style.cursor = link ? 'pointer' : 'default'; },
         onPinChange: (pinned) => {
           document.getElementById('pin-toggle').checked = pinned;
           document.getElementById('animation-toggle').disabled = document.getElementById('layout-select').value !== 'force' || pinned;
@@ -1512,9 +2034,18 @@
         },
         onZoom: (transform) => {
           document.getElementById('zoom-info').textContent = `Zoom: ${transform.k.toFixed(2)}x`;
-          if (lgDebugInterval) window.updateLgDebug();
+          if (canvas.getDimension() !== activeDimension) return;
+          if (activeDimension === '2d' && lgDebugInterval) window.updateLgDebug();
+          else if (activeDimension === '3d') window.updateThreeDDebug();
         },
-        onEngineStop: () => { console.log('Simulation stopped'); },
+        onDimensionChange: (dimension) => {
+          activeDimension = dimension;
+          updateDimensionControls();
+        },
+        onEngineStop: () => {
+          window.updateThreeDDebug();
+          console.log('Simulation stopped');
+        },
       },
     });
 
@@ -1527,8 +2058,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-        if (selectedNode) { window.deleteSelectedNode(); }
-        else if (selectedLink) { window.deleteSelectedLink(); }
+        deleteSelection();
       }
     });
 
