@@ -96,9 +96,9 @@ interface TrackballControlsMotionState extends TrackballControls {
 type NodeParts = {
   group: THREE.Group;
   body: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
-  outline: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial | THREE.ShaderMaterial>;
+  outline: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   outlineMaterial: THREE.MeshBasicMaterial;
-  selectionOutlineMaterial: THREE.ShaderMaterial | null;
+  selectedGlow: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null;
   expansionGlow: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null;
   label: THREE.Sprite | null;
   labelText: string;
@@ -1443,7 +1443,7 @@ export class Graph3D {
       body,
       outline,
       outlineMaterial: outline.material,
-      selectionOutlineMaterial: null,
+      selectedGlow: null,
       expansionGlow: null,
       label: null,
       labelText: "",
@@ -1509,13 +1509,11 @@ export class Graph3D {
     }
 
     outline.visible = true;
-    outline.scale.setScalar(state.selected
-      ? getSelectedNodeOutlineRadius(
-        node.size,
-        config.nodeStyle.selectedGlowSpread,
-        config.nodeStyle.selectedGlowOpacity,
-      )
-      : node.size + config.nodeStyle.strokeWidthUnselected);
+    outline.scale.setScalar(node.size + (
+      state.selected
+        ? config.nodeStyle.strokeWidthSelected
+        : config.nodeStyle.strokeWidthUnselected
+    ));
     const borderColor = node.borderColor ?? config.foregroundColor;
     if (parts.borderColor !== borderColor) {
       parts.outlineMaterial.color.set(borderColor);
@@ -1523,38 +1521,8 @@ export class Graph3D {
     }
     parts.outlineMaterial.opacity = opacity;
     parts.outlineMaterial.transparent = opacity < 1 || !!parts.expansionGlow;
-    if (state.selected) {
-      const selectionOutline = parts.selectionOutlineMaterial ??=
-        this.createSelectionOutlineMaterial();
-      const [red, green, blue] = config.nodeStyle.selectedGlowColor;
-      selectionOutline.uniforms.borderColor.value.copy(parts.outlineMaterial.color);
-      selectionOutline.uniforms.borderOpacity.value = opacity;
-      selectionOutline.uniforms.glowColor.value.setRGB(
-        red / 255, green / 255, blue / 255, THREE.SRGBColorSpace,
-      );
-      selectionOutline.uniforms.glowOpacity.value =
-        config.nodeStyle.selectedGlowSpread > 0 && config.nodeStyle.selectedGlowOpacity > 0
-          ? config.nodeStyle.selectedGlowOpacity * opacity
-          : 0;
-      const outerRadius = getSelectedNodeOutlineRadius(
-        node.size,
-        config.nodeStyle.selectedGlowSpread,
-        config.nodeStyle.selectedGlowOpacity,
-      );
-      selectionOutline.uniforms.bodyFacingThreshold.value =
-        Math.sqrt(Math.max(0, 1 - (node.size / outerRadius) ** 2));
-      selectionOutline.uniforms.borderFacingThreshold.value =
-        Math.sqrt(Math.max(
-          0,
-          1 - ((node.size + config.nodeStyle.strokeWidthSelected) / outerRadius) ** 2,
-        ));
-      selectionOutline.uniforms.squareShape.value = node.shape === "square" ? 1 : 0;
-      outline.material = selectionOutline;
-      outline.renderOrder = 2;
-    } else {
-      outline.material = parts.outlineMaterial;
-      outline.renderOrder = 0;
-    }
+    outline.material = parts.outlineMaterial;
+    outline.renderOrder = state.selected ? 2 : 0;
     if (parts.opacity !== opacity) {
       body.material.opacity = opacity;
       body.material.transparent = opacity < 1;
@@ -1609,7 +1577,7 @@ export class Graph3D {
     name: string,
     renderOrder: number,
   ): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
-    const material = this.createSelectionOutlineMaterial();
+    const material = this.createNodeGlowMaterial();
     material.uniforms.borderOpacity.value = 0;
     const glow = new THREE.Mesh(geometry, material);
     glow.name = name;
@@ -1617,7 +1585,7 @@ export class Graph3D {
     return glow;
   }
 
-  private createSelectionOutlineMaterial(): THREE.ShaderMaterial {
+  private createNodeGlowMaterial(): THREE.ShaderMaterial {
     return createGlowMaterial();
   }
 
@@ -1645,15 +1613,7 @@ export class Graph3D {
       parts.outlineMaterial.transparent = outlineTransparent;
       parts.outlineMaterial.needsUpdate = true;
     }
-    if (parts.selectionOutlineMaterial) {
-      parts.selectionOutlineMaterial.uniforms.glowOpacity.value = active
-        ? 0
-        : parts.renderState.selected
-          && nodeStyle.selectedGlowSpread > 0
-          && nodeStyle.selectedGlowOpacity > 0
-          ? nodeStyle.selectedGlowOpacity * parts.renderState.opacity
-          : 0;
-    }
+    this.updateSelectedNodeGlow(node, parts, active);
     if (
       !active
     ) {
@@ -1684,6 +1644,52 @@ export class Graph3D {
     glow.scale.setScalar(outerRadius);
     glow.visible = true;
     this.requestRender(duration - age);
+  }
+
+  private updateSelectedNodeGlow(node: GraphNode, parts: NodeParts, expansionActive: boolean) {
+    const { nodeStyle } = this.host.config;
+    const effective = parts.renderState.selected
+      && !expansionActive
+      && nodeStyle.selectedGlowSpread > 0
+      && nodeStyle.selectedGlowOpacity > 0;
+    if (!effective) {
+      if (parts.selectedGlow) {
+        this.disposeNodeGlow(parts.selectedGlow);
+        parts.selectedGlow = null;
+      }
+      return;
+    }
+
+    const glow = parts.selectedGlow ??= this.createNodeGlow(
+      parts.body.geometry,
+      "selected-node-glow",
+      1,
+    );
+    if (!glow.parent) parts.group.add(glow);
+
+    const outerRadius = getSelectedNodeOutlineRadius(
+      node.size,
+      nodeStyle.selectedGlowSpread,
+      nodeStyle.selectedGlowOpacity,
+    );
+    const [red, green, blue] = nodeStyle.selectedGlowColor;
+    const material = glow.material;
+    material.uniforms.borderColor.value.copy(parts.outlineMaterial.color);
+    material.uniforms.borderOpacity.value = 0;
+    material.uniforms.glowColor.value.setRGB(
+      red / 255, green / 255, blue / 255, THREE.SRGBColorSpace,
+    );
+    material.uniforms.glowOpacity.value = nodeStyle.selectedGlowOpacity * parts.renderState.opacity;
+    material.uniforms.bodyFacingThreshold.value =
+      Math.sqrt(Math.max(0, 1 - (node.size / outerRadius) ** 2));
+    material.uniforms.borderFacingThreshold.value =
+      Math.sqrt(Math.max(
+        0,
+        1 - ((node.size + nodeStyle.strokeWidthSelected) / outerRadius) ** 2,
+      ));
+    material.uniforms.squareShape.value = node.shape === "square" ? 1 : 0;
+    glow.scale.setScalar(outerRadius);
+    glow.visible = true;
   }
 
   private createLinkObject(link: GraphLink): THREE.Object3D {
@@ -2076,7 +2082,7 @@ export class Graph3D {
       parts.customVisual.removeFromParent();
     }
     this.releaseCustomVisual(parts.releaseCustomVisual);
-    parts.selectionOutlineMaterial?.dispose();
+    if (parts.selectedGlow) this.disposeNodeGlow(parts.selectedGlow);
     if (parts.expansionGlow) this.disposeNodeGlow(parts.expansionGlow);
     parts.group.removeFromParent();
   }
