@@ -7,13 +7,6 @@ describe("3D edge shaft", () => {
   const start = new THREE.Vector3(0, 0, 0);
   const end = new THREE.Vector3(200, 0, 0);
 
-  const leadingRingVertexCount = (geometry: THREE.BufferGeometry, centerX: number) => {
-    const positions = geometry.getAttribute("position");
-    let count = 0;
-    while (count < positions.count && Math.abs(positions.getX(count) - centerX) < 0.0001) count++;
-    return count;
-  };
-
   const connectedComponentCount = (geometry: THREE.BufferGeometry) => {
     const index = geometry.getIndex();
     if (!index) throw new Error("Expected indexed glow geometry.");
@@ -39,17 +32,6 @@ describe("3D edge shaft", () => {
     const roots = new Set<number>();
     for (let offset = 0; offset < index.count; offset++) roots.add(find(index.getX(offset)));
     return roots.size;
-  };
-
-  const normalAt = (geometry: THREE.BufferGeometry, point: THREE.Vector3) => {
-    const positions = geometry.getAttribute("position");
-    const normals = geometry.getAttribute("normal");
-    for (let vertex = 0; vertex < positions.count; vertex++) {
-      if (new THREE.Vector3().fromBufferAttribute(positions, vertex).distanceTo(point) < 0.001) {
-        return new THREE.Vector3().fromBufferAttribute(normals, vertex);
-      }
-    }
-    return null;
   };
 
   it.each([0, 3])("stops a straight shaft at the arrow's back, width %s", width => {
@@ -98,7 +80,7 @@ describe("3D edge shaft", () => {
     expect(positions.getX(1)).toBe(150);
   });
 
-  it("rounds the halo at both shaft endpoints with one connected shell", () => {
+  it("keeps the glow on the clipped shaft path as one connected ribbon", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -107,32 +89,30 @@ describe("3D edge shaft", () => {
     shaft.updateMatrixWorld(true);
     const shaftBounds = new THREE.Box3().setFromObject(shaftGlow);
 
-    expect(shaftBounds.min.x).toBeCloseTo(3);
-    expect(shaftBounds.max.x).toBeCloseTo(173);
+    expect(shaftBounds.min.x).toBeCloseTo(10);
+    expect(shaftBounds.max.x).toBeCloseTo(166);
     expect(connectedComponentCount(shaftGlow.geometry)).toBe(1);
     shaft.dispose();
   });
 
-  it("rounds curved shaft ends along the curve's endpoint tangents", () => {
+  it("keeps curved link glow vertices finite and on the curved path", () => {
     const curve = new THREE.QuadraticBezierCurve3(start, new THREE.Vector3(100, 150, 30), end);
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, curve, 0, 0);
 
     const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
-    const radius = 7;
-    const startTip = curve.getPointAt(0).addScaledVector(curve.getTangentAt(0), -radius);
-    const endTip = curve.getPointAt(1).addScaledVector(curve.getTangentAt(1), radius);
-    const startNormal = normalAt(shaftGlow.geometry, startTip);
-    const endNormal = normalAt(shaftGlow.geometry, endTip);
+    const positions = shaftGlow.geometry.getAttribute("position");
+    const vertices = Array.from({ length: positions.count }, (_, index) =>
+      new THREE.Vector3().fromBufferAttribute(positions, index));
 
-    expect(startNormal?.dot(curve.getTangentAt(0).negate())).toBeCloseTo(1);
-    expect(endNormal?.dot(curve.getTangentAt(1))).toBeCloseTo(1);
+    expect(vertices.every(vertex => vertex.toArray().every(Number.isFinite))).toBe(true);
+    expect(Math.max(...vertices.map(vertex => vertex.y))).toBeGreaterThan(50);
     expect(connectedComponentCount(shaftGlow.geometry)).toBe(1);
     shaft.dispose();
   });
 
-  it("rounds each dashed segment while leaving at least half of a narrow gap empty", () => {
+  it("keeps dashed link glow entirely inside each visible dash", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 0, 0, 0, 0, [20, 0, 0, 40, 0, 0, 45, 0, 0, 65, 0, 0]);
@@ -142,9 +122,7 @@ describe("3D edge shaft", () => {
     const xValues = Array.from({ length: positions.count }, (_, vertex) => positions.getX(vertex));
 
     expect(connectedComponentCount(shaftGlow.geometry)).toBe(2);
-    expect(xValues.some(x => x > 40 && x < 41.25)).toBe(true);
-    expect(xValues.some(x => x > 43.75 && x < 45)).toBe(true);
-    expect(xValues.some(x => x > 41.25 && x < 43.75)).toBe(false);
+    expect(xValues.some(x => x > 40 && x < 45)).toBe(false);
     shaft.dispose();
   });
 
@@ -173,7 +151,7 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("extends the arrow halo over the target as before", () => {
+  it("wraps the arrow in a radial halo that tapers to its tip", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -181,14 +159,63 @@ describe("3D edge shaft", () => {
     const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
     shaft.updateMatrixWorld(true);
     const arrowBounds = new THREE.Box3().setFromObject(arrowGlow);
-    expect(arrowGlow.position.x).toBeCloseTo(176);
-    expect(arrowGlow.position.y).toBeCloseTo(0);
-    expect(arrowBounds.min.x).toBeLessThan(166);
-    expect(arrowBounds.max.x).toBeCloseTo(189);
+    const boundsSize = arrowBounds.getSize(new THREE.Vector3());
+    const positions = arrowGlow.geometry.getAttribute("position");
+    const tipRadii = Array.from({ length: positions.count }, (_, index) => index)
+      .filter(index => positions.getX(index) > 186 - 1e-5)
+      .map(index => Math.hypot(positions.getY(index), positions.getZ(index)));
+
+    expect(arrowBounds.min.x).toBeCloseTo(166);
+    expect(arrowBounds.max.x).toBeCloseTo(186);
+    expect(boundsSize.y).toBeGreaterThan(20);
+    expect(boundsSize.z).toBeGreaterThan(20);
+    expect(tipRadii.length).toBeGreaterThan(0);
+    expect(Math.max(...tipRadii)).toBeLessThan(1e-4);
     shaft.dispose();
   });
 
-  it("shifts a curved arrow halo toward the target along its cone axis", () => {
+  it.each(["side", "top", "end-on"] as const)(
+    "keeps the radial arrow halo camera-independent from a %s camera",
+    view => {
+      const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+      shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+      shaft.update(start, end, null, 10, 20, 6, 4);
+
+      const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
+      const positions = arrowGlow.geometry.getAttribute("position");
+      const initialPositions = Array.from(positions.array);
+
+      const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+      const cameraPositions = {
+        side: new THREE.Vector3(50, 0, 100),
+        top: new THREE.Vector3(50, 100, 0),
+        "end-on": new THREE.Vector3(250, 0, 0),
+      };
+      camera.position.copy(cameraPositions[view]);
+      if (view === "top") camera.up.set(0, 0, 1);
+      camera.lookAt(50, 0, 0);
+      camera.updateMatrixWorld(true);
+      arrowGlow.onBeforeRender(
+        {} as THREE.WebGLRenderer,
+        new THREE.Scene(),
+        camera,
+        arrowGlow.geometry,
+        arrowGlow.material,
+        new THREE.Group(),
+      );
+
+      for (let index = 0; index < positions.count; index++) {
+        expect(positions.getX(index)).toBeCloseTo(initialPositions[index * 3]);
+        expect(positions.getY(index)).toBeCloseTo(initialPositions[index * 3 + 1]);
+        expect(positions.getZ(index)).toBeCloseTo(initialPositions[index * 3 + 2]);
+        expect(Number.isFinite(positions.getY(index))).toBe(true);
+        expect(Number.isFinite(positions.getZ(index))).toBe(true);
+      }
+      shaft.dispose();
+    },
+  );
+
+  it("keeps the curved arrow halo centered on its path", () => {
     const curve = new THREE.QuadraticBezierCurve3(start, new THREE.Vector3(100, 120, 35), end);
     const spread = 6;
     const targetRadius = 10;
@@ -199,33 +226,102 @@ describe("3D edge shaft", () => {
     shaft.setGlowStyle([59, 130, 246], 0.72, spread, true);
     shaft.update(start, end, curve, targetRadius, arrowLength, sourceRadius, edgeGap);
 
-    const length = curve.getLength();
-    const startT = THREE.MathUtils.clamp((sourceRadius + edgeGap) / length, 0, 1);
-    const shaftEnd = THREE.MathUtils.clamp(1 - (targetRadius + arrowLength + edgeGap) / length, startT, 1);
-    const arrowStart = THREE.MathUtils.clamp(shaftEnd - spread / length, startT, 1);
-    const arrowEnd = THREE.MathUtils.clamp(1 - (targetRadius + edgeGap) / length, startT, 1);
-    const expectedCenter = curve.getPoint(arrowStart).add(curve.getPoint(arrowEnd)).multiplyScalar(0.5);
-    const axis = curve.getPoint(arrowEnd).sub(curve.getPoint(arrowStart)).normalize();
-    expectedCenter.addScaledVector(axis, spread / 2);
-
     const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
-    expect(arrowGlow.position.distanceTo(expectedCenter)).toBeCloseTo(0);
+    const positions = arrowGlow.geometry.getAttribute("position");
+    const center = new THREE.Vector3();
+    for (let index = 0; index < positions.count; index++) {
+      center.add(new THREE.Vector3().fromBufferAttribute(positions, index));
+    }
+    center.divideScalar(positions.count);
+    expect(center.distanceTo(curve.getPoint(0.8))).toBeLessThan(40);
     shaft.dispose();
   });
 
-  it("renders the 3D link halo from one back-facing shell", () => {
+  it("renders shaft and arrow halos as double-sided depth-tested meshes", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
 
     const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
     const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
-    expect(shaftGlow.material.side).toBe(THREE.BackSide);
-    expect(arrowGlow.material.side).toBe(THREE.BackSide);
+    for (const mesh of [shaftGlow, arrowGlow]) {
+      expect(mesh.material.side).toBe(THREE.DoubleSide);
+      expect(mesh.material.depthTest).toBe(true);
+      expect(mesh.material.depthWrite).toBe(false);
+    }
     shaft.dispose();
   });
 
-  it("uses one continuous shader falloff for selected link and arrow glow", () => {
+  it("keeps a selected link ribbon in the camera plane without changing its depth", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(new THREE.Vector3(0, 0, 0), new THREE.Vector3(100, 0, 0), null, 0, 0);
+    const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+    const renderForCamera = (position: THREE.Vector3, up: THREE.Vector3) => {
+      camera.position.copy(position);
+      camera.up.copy(up);
+      camera.lookAt(50, 0, 0);
+      camera.updateMatrixWorld(true);
+      glow.onBeforeRender(
+        {} as THREE.WebGLRenderer,
+        new THREE.Scene(),
+        camera,
+        glow.geometry,
+        glow.material,
+        new THREE.Group(),
+      );
+      glow.geometry.computeBoundingBox();
+      return glow.geometry.boundingBox!;
+    };
+
+    const sideView = renderForCamera(new THREE.Vector3(50, 0, 100), new THREE.Vector3(0, 1, 0));
+    expect(sideView.max.y - sideView.min.y).toBeGreaterThan(10);
+    expect(sideView.max.z - sideView.min.z).toBeLessThan(0.0001);
+
+    const topView = renderForCamera(new THREE.Vector3(50, 100, 0), new THREE.Vector3(0, 0, 1));
+    expect(topView.max.z - topView.min.z).toBeGreaterThan(10);
+    expect(topView.max.y - topView.min.y).toBeLessThan(0.0001);
+    shaft.dispose();
+  });
+
+  it("keeps end-on ribbon offsets finite, deterministic, and depth-coincident", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(new THREE.Vector3(0, 0, -50), new THREE.Vector3(0, 0, 50), null, 0, 0);
+    const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+    camera.position.set(0, 0, 100);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld(true);
+    const render = () => {
+      glow.onBeforeRender(
+        {} as THREE.WebGLRenderer,
+        new THREE.Scene(),
+        camera,
+        glow.geometry,
+        glow.material,
+        new THREE.Group(),
+      );
+      glow.geometry.computeBoundingBox();
+      return glow.geometry.boundingBox!;
+    };
+
+    const firstBounds = render();
+    const firstPositions = glow.geometry.getAttribute("position").array.slice();
+    const secondBounds = render();
+    const positions = glow.geometry.getAttribute("position");
+
+    expect(firstBounds.max.x - firstBounds.min.x).toBeGreaterThan(10);
+    expect(firstBounds.max.z - firstBounds.min.z).toBeCloseTo(100, 3);
+    expect(Array.from(positions.array).every(Number.isFinite)).toBe(true);
+    expect(secondBounds.max.x - secondBounds.min.x).toBeCloseTo(firstBounds.max.x - firstBounds.min.x);
+    expect(Array.from(positions.array)).toEqual(Array.from(firstPositions));
+    shaft.dispose();
+  });
+
+  it("uses one link-only falloff material for shaft and arrow while preserving node material", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -236,61 +332,37 @@ describe("3D edge shaft", () => {
 
     for (const mesh of glowMeshes) {
       const positions = mesh.geometry.getAttribute("position");
-      expect(mesh.geometry.getAttribute("glowBandOpacity")).toBeUndefined();
       expect(positions).toBeDefined();
       if (!positions) throw new Error("Missing link glow positions.");
-      expect(mesh.geometry.getAttribute("normal")).toBeDefined();
       expect(Array.from(positions.array).every(Number.isFinite)).toBe(true);
 
       const material = mesh.material as THREE.ShaderMaterial;
       expect(material.depthTest).toBe(true);
       expect(material.depthWrite).toBe(false);
-      expect(material.side).toBe(THREE.BackSide);
-      expect(material.vertexShader).toContain("vOutlineNormal");
-      expect(material.fragmentShader).toContain("glowVisibilityFloor");
-      expect(material.uniforms.glowVisibilityFloor?.value).toBeGreaterThan(0);
+      expect(material.uniforms.glowOpacity?.value).toBeCloseTo(0.72);
+      expect(material.uniforms.glowColor?.value.getHexString()).toBe("3b82f6");
     }
 
     expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
     const nodeMaterial = createGlowMaterial();
-    expect(nodeMaterial.fragmentShader).toContain("vOutlineNormal");
+    expect((glowMeshes[0].material as THREE.ShaderMaterial).fragmentShader).not.toBe(nodeMaterial.fragmentShader);
     nodeMaterial.dispose();
     shaft.dispose();
   });
 
-  it("masks link glow inside the core while preserving a low smooth visibility floor", () => {
-    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
-    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
-    shaft.update(start, end, null, 10, 20, 6, 4);
-
-    const linkMaterial = (shaft.getObjectByName("selected-link-glow") as THREE.Mesh).material as THREE.ShaderMaterial;
-    const nodeMaterial = createGlowMaterial();
-    expect(linkMaterial.uniforms.glowVisibilityFloor?.value).toBe(0.04);
-    expect(linkMaterial.uniforms.glowMaskCore?.value).toBe(1);
-    expect(nodeMaterial.uniforms.glowMaskCore?.value).toBe(0);
-    expect(linkMaterial.fragmentShader).toContain("glowBand = mix(glowVisibilityFloor, 1.0, glowBand);");
-    expect(linkMaterial.fragmentShader).toContain(
-      "if (glowMaskCore > 0.5 && squareShape < 0.5 && facing > bodyThreshold) glowBand = 0.0;",
-    );
-    expect(linkMaterial.fragmentShader).not.toContain("glowBand = max(glowBand, glowVisibilityFloor);");
-    expect(nodeMaterial.uniforms.glowVisibilityFloor?.value).toBe(0);
-    nodeMaterial.dispose();
-    shaft.dispose();
-  });
-
-  it("uses 32 radial segments for solid and dashed link halos", () => {
+  it("keeps solid and dashed ribbon geometry within the vertex budget", () => {
     const solidShaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     solidShaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     solidShaft.update(start, end, null, 0, 0);
     const solidGlow = solidShaft.getObjectByName("selected-link-glow") as THREE.Mesh;
-    expect(leadingRingVertexCount(solidGlow.geometry, -7)).toBe(33);
+    expect(solidGlow.geometry.getAttribute("position").count).toBeLessThan(512);
     solidShaft.dispose();
 
     const dashedShaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     dashedShaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     dashedShaft.update(start, end, null, 0, 0, 0, 0, [20, 0, 0, 40, 0, 0]);
     const dashedGlow = dashedShaft.getObjectByName("selected-link-glow") as THREE.Mesh;
-    expect(leadingRingVertexCount(dashedGlow.geometry, 13)).toBe(33);
+    expect(dashedGlow.geometry.getAttribute("position").count).toBeLessThan(512);
     dashedShaft.dispose();
   });
 
@@ -333,19 +405,22 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("updates arrow halo orientation when a curved link tangent changes", () => {
+  it("updates arrow halo tangent when a curved link path changes", () => {
     const curve = new THREE.QuadraticBezierCurve3(start, new THREE.Vector3(100, 100, 0), end);
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, curve, 10, 20);
 
     const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
-    const initialRotation = arrowGlow.quaternion.clone();
+    const initialGeometry = arrowGlow.geometry;
+    const initialPositions = Array.from(initialGeometry.getAttribute("position").array);
     curve.v1.y -= 80;
     curve.updateArcLengths();
     shaft.update(start, end, curve, 10, 20);
+    const updatedPositions = Array.from(arrowGlow.geometry.getAttribute("position").array);
 
-    expect(arrowGlow.quaternion.equals(initialRotation)).toBe(false);
+    expect(arrowGlow.geometry).not.toBe(initialGeometry);
+    expect(updatedPositions.some((position, index) => Math.abs(position - initialPositions[index]) > 1e-6)).toBe(true);
   });
 
   it("omits the arrow halo when native arrows are disabled", () => {
@@ -477,7 +552,7 @@ describe("3D edge shaft", () => {
 
     const updatedBounds = new THREE.Box3().setFromObject(arrowGlow);
     expect(arrowGlow.position.x).toBeCloseTo(initialX);
-    expect(updatedBounds.max.x).toBeGreaterThan(initialBounds.max.x);
+    expect(updatedBounds.max.y).toBeGreaterThan(initialBounds.max.y);
   });
 
   it("rebuilds the radial halo when the link width changes", () => {

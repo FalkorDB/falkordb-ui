@@ -3174,6 +3174,7 @@ describe("3D custom renderers and links", () => {
       end: { x: 100, y: 0, z: 0 },
     }, link);
     const shaft = object as LinkShaft;
+    shaft.setGlowStyle([59, 130, 246], 0.6, 6, true);
     const line = shaft.children.find(child => child instanceof Line) as Line;
     const positions = line.geometry.getAttribute("position");
     const arrowTailParameter = (arrowHeadDistance - arrowLength) / pathLength;
@@ -3181,6 +3182,13 @@ describe("3D custom renderers and links", () => {
     const shaftEnd = new Vector3().fromBufferAttribute(positions, positions.count - 1);
 
     expect(shaftEnd.distanceTo(arrowTail)).toBeLessThan(0.00001);
+
+    const arrowTip = curve?.getPoint(arrowHeadDistance / pathLength)
+      ?? new Vector3(arrowHeadDistance, 0, 0);
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as Mesh;
+    const arrowGlowBounds = new Box3().setFromBufferAttribute(arrowGlow.geometry.getAttribute("position"));
+    expect(arrowGlowBounds.containsPoint(arrowTail)).toBe(true);
+    expect(arrowGlowBounds.containsPoint(arrowTip)).toBe(true);
   });
 
   it("applies configured and selected world-unit widths to dashed links", async () => {
