@@ -29,10 +29,12 @@
 ### Task 1: Calibrate 2D Glow Size
 
 **Files:**
+
 - Modify: `web-components/canvas/src/canvas-utils.ts`
 - Test: `web-components/canvas/tests/canvas-rendering.test.ts`
 
 **Interfaces:**
+
 - Consumes: `get2DGlowBlur(legacySpread: number, zoom: number): number`
 - Produces: the same helper and signature, using the measured calibration factor instead of `0.87`
 
@@ -69,6 +71,7 @@ Do not modify the 3D shader, geometry, or configuration.
 - [x] **Step 5: Run Canvas verification**
 
 Run:
+
 - `npm --prefix web-components/canvas test -- tests/canvas-rendering.test.ts`
 - `npm --prefix web-components/canvas run typecheck`
 - `npm --prefix web-components/canvas run lint`
