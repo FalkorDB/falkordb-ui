@@ -1542,12 +1542,17 @@ describe("3D scene objects", () => {
       node.expand = [true, new Date(startedAt)];
 
       const expect2DGlows = (active = true) => {
-        const strokeStyles: string[] = [];
+        const gradientStops: string[] = [];
         const context = new Proxy({
           strokeStyle: "#000",
           fillStyle: "#000",
           globalAlpha: 1,
           canvas: { width: 800, height: 600 },
+          createRadialGradient: () => ({
+            addColorStop(_offset: number, color: string) {
+              gradientStops.push(color);
+            },
+          }),
           measureText: () => ({
             width: 10,
             actualBoundingBoxAscent: 2,
@@ -1555,9 +1560,6 @@ describe("3D scene objects", () => {
             actualBoundingBoxLeft: 0,
             actualBoundingBoxRight: 10,
           }),
-          stroke(this: { strokeStyle: string }) {
-            strokeStyles.push(this.strokeStyle);
-          },
         }, {
           get(target, property, receiver) {
             return property in target ? Reflect.get(target, property, receiver) : vi.fn();
@@ -1567,8 +1569,8 @@ describe("3D scene objects", () => {
         graph.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
         graph.callbacks.nodeCanvasObject?.(node, context);
 
-        expect(strokeStyles.some(style => style.includes("59, 130, 246"))).toBe(!active);
-        expect(strokeStyles.some(style => style.includes("255, 234, 167"))).toBe(active);
+        expect(gradientStops.some(color => color.includes("59, 130, 246"))).toBe(!active);
+        expect(gradientStops.some(color => color.includes("255, 234, 167"))).toBe(active);
       };
 
       expect2DGlows();
@@ -1577,7 +1579,6 @@ describe("3D scene objects", () => {
       const expect3DGlows = (active = true) => {
         const { body, outline } = nodeObject(canvas, 1);
         const root = body.parent as Group;
-        const material = outline.material as MeshBasicMaterial;
         const selectedGlow = root.children.find(child => child.name === "selected-node-glow") as Mesh | undefined;
         const expansionGlow = root.children.find(child => child.name === "expansion-node-glow") as Mesh | undefined;
         if (expansionGlow) Reflect.apply(expansionGlow.onBeforeRender, expansionGlow, []);

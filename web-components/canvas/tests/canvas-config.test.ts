@@ -944,6 +944,7 @@ function createMockCanvasContext() {
     moveTo: vi.fn(),
     lineTo: vi.fn(),
     quadraticCurveTo: vi.fn(),
+    createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
     translate: vi.fn(),
     rotate: vi.fn(),
     closePath: vi.fn(),

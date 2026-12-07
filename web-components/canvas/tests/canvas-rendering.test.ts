@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createCanvas as createPixelCanvas } from "@napi-rs/canvas";
 import {
   forceGraphMockState,
   resetForceGraphMockState,
@@ -12,7 +13,14 @@ import type { CanvasTestElement } from "./test-types";
 
 type CanvasElement = CanvasTestElement;
 
-const TWO_D_GLOW_BLUR_SCALE = 3.29;
+const MIN_VISIBLE_GLOW_ALPHA = 3;
+const GLOW_REFERENCE_CAMERA_HEIGHT = 534.4;
+const GLOW_REFERENCE_CAMERA_FOV = 50;
+const GLOW_REFERENCE_CAMERA_DISTANCE = 366.253897;
+const GLOW_REFERENCE_ZOOM = 1.43;
+
+const glowReferencePixelsPerWorldUnit = GLOW_REFERENCE_CAMERA_HEIGHT
+  / (2 * Math.tan((GLOW_REFERENCE_CAMERA_FOV * Math.PI) / 360) * GLOW_REFERENCE_CAMERA_DISTANCE);
 
 function createCtxSpy() {
   let lineDash: number[] = [];
@@ -41,6 +49,8 @@ function createCtxSpy() {
     rect: vi.fn(),
     clearRect: vi.fn(),
     getLineDash: vi.fn(() => lineDash),
+    createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+    createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
     measureText: vi.fn(() => ({
       width: 10,
       actualBoundingBoxAscent: 2,
@@ -128,6 +138,51 @@ function trackStrokeStyles(ctx: CanvasRenderingContext2D) {
   return styles;
 }
 
+function countMagentaPixels(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) {
+  const { data } = ctx.getImageData(x, y, width, height);
+  let count = 0;
+  for (let offset = 0; offset < data.length; offset += 4) {
+    if (
+      data[offset] > 0
+      && data[offset + 1] < 8
+      && data[offset + 2] > 0
+      && data[offset + 3] >= MIN_VISIBLE_GLOW_ALPHA
+    ) count++;
+  }
+  return count;
+}
+
+function magentaAlphaAt(ctx: CanvasRenderingContext2D, x: number, y: number): number {
+  const { data } = ctx.getImageData(Math.round(x), Math.round(y), 1, 1);
+  return data[0] > 0 && data[1] < 8 && data[2] > 0
+    ? data[3] / 255
+    : 0;
+}
+
+function findMagentaRadius(
+  ctx: CanvasRenderingContext2D,
+  centerX: number,
+  centerY: number,
+  directionX: number,
+  directionY: number,
+  maxRadius: number,
+): number {
+  let radius = 0;
+  for (let distance = 0; distance <= maxRadius; distance++) {
+    if (magentaAlphaAt(ctx, centerX + directionX * distance, centerY + directionY * distance)
+      * 255 >= MIN_VISIBLE_GLOW_ALPHA) {
+      radius = distance;
+    }
+  }
+  return radius;
+}
+
 beforeAll(() => {
   class ResizeObserverMock {
     observe() {}
@@ -165,13 +220,218 @@ function setupInstanceDimensions(instance: ReturnType<typeof getLastInstance>, w
   };
 }
 
-describe("2D glow blur conversion", () => {
-  it.each([0.5, 1, 1.43])("converts legacy spread to zoom-scaled blur at zoom %s", (zoom) => {
-    const get2DGlowBlur = Reflect.get(canvasUtils, "get2DGlowBlur");
-    expect(get2DGlowBlur).toBeTypeOf("function");
-    if (typeof get2DGlowBlur !== "function") return;
+describe("3D glow projection calibration", () => {
+  it("matches the default camera reference view", () => {
+    const projectionScale = Reflect.get(canvasUtils, "THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT");
+    expect(projectionScale).toBeCloseTo(glowReferencePixelsPerWorldUnit, 2);
+  });
+});
 
-    expect(get2DGlowBlur(18.88, zoom)).toBeCloseTo(18.88 * zoom * TWO_D_GLOW_BLUR_SCALE);
+describe("2D glow rendered pixels", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+    resetForceGraphMockState();
+  });
+
+  it("renders a selected-node halo outside the node body", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isNodeSelected: () => true,
+      nodeStyle: {
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity: 0.72,
+        selectedGlowSpread: 6,
+      },
+    });
+    canvas.setData({
+      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} }],
+      links: [],
+    });
+
+    const node = canvas.getGraphData().nodes[0];
+    node.x = 200;
+    node.y = 200;
+    const context = createPixelCanvas(800, 600).getContext("2d");
+    getLastInstance().callbacks.nodeCanvasObject!(node, context);
+
+    expect(countMagentaPixels(context, 210, 170, 45, 60)).toBeGreaterThan(0);
+    context.clearRect(0, 0, 800, 600);
+    canvas.setConfig({ isNodeSelected: () => false });
+    getLastInstance().callbacks.nodeCanvasObject!(node, context);
+    expect(countMagentaPixels(context, 210, 170, 45, 60)).toBe(0);
+
+    context.clearRect(0, 0, 800, 600);
+    canvas.setConfig({ isNodeSelected: () => true, nodeStyle: { selectedGlowOpacity: 0 } });
+    getLastInstance().callbacks.nodeCanvasObject!(node, context);
+    expect(countMagentaPixels(context, 210, 170, 45, 60)).toBe(0);
+    canvas.remove();
+  });
+
+  it("renders selected-link glow along the shaft and arrow without lighting endpoint nodes", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      linkStyle: {
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity: 0.72,
+        selectedGlowSpread: 6,
+      },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0000ff", data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 3, data: {} },
+      ],
+    });
+
+    const link = canvas.getGraphData().links[0];
+    link.source.x = 100;
+    link.source.y = 200;
+    link.target.x = 500;
+    link.target.y = 200;
+    const context = createPixelCanvas(800, 600).getContext("2d");
+    getLastInstance().callbacks.linkCanvasObject!(link, context, 1);
+
+    expect(countMagentaPixels(context, 180, 208, 80, 24)).toBeGreaterThan(0);
+    expect(countMagentaPixels(context, 460, 180, 45, 40)).toBeGreaterThan(0);
+    expect(countMagentaPixels(context, 80, 165, 40, 20)).toBe(0);
+    canvas.remove();
+  });
+
+  it("matches the projected 3D selected-node halo edge at the reference view", () => {
+    const canvas = createCanvas();
+    const nodeSize = 9;
+    const selectedGlowOpacity = 0.8;
+    const selectedGlowSpread = 12;
+    const outerRadius = Reflect.get(canvasUtils, "getSelectedNodeOutlineRadius")(
+      nodeSize,
+      selectedGlowSpread,
+      selectedGlowOpacity,
+    );
+    const falloffAtVisibleEdge = 1 - Math.sqrt((MIN_VISIBLE_GLOW_ALPHA / 255) / selectedGlowOpacity);
+    const expectedRadius = (
+      nodeSize + (outerRadius - nodeSize) * falloffAtVisibleEdge
+    ) * glowReferencePixelsPerWorldUnit;
+
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isNodeSelected: () => true,
+      nodeStyle: {
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity,
+        selectedGlowSpread,
+      },
+    });
+    canvas.setData({
+      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} }],
+      links: [],
+    });
+
+    const node = canvas.getGraphData().nodes[0];
+    node.x = 200 / GLOW_REFERENCE_ZOOM;
+    node.y = 200 / GLOW_REFERENCE_ZOOM;
+    const context = createPixelCanvas(800, 600).getContext("2d");
+    context.setTransform(GLOW_REFERENCE_ZOOM, 0, 0, GLOW_REFERENCE_ZOOM, 0, 0);
+    getLastInstance().callbacks.onZoom?.({ k: GLOW_REFERENCE_ZOOM, x: 0, y: 0 });
+    getLastInstance().callbacks.nodeCanvasObject!(node, context);
+
+    const actualRadius = findMagentaRadius(context, 200, 200, 1, 0, 70);
+    const opacitySampleDistance = 28.5;
+    const nodeFalloff = Math.max(0, Math.min(
+      1,
+      (opacitySampleDistance / glowReferencePixelsPerWorldUnit - nodeSize)
+        / (outerRadius - nodeSize),
+    ));
+    const expectedOpacity = selectedGlowOpacity * (1 - nodeFalloff) ** 2;
+    const actualOpacity = magentaAlphaAt(context, 228, 200);
+    expect(actualRadius).toBeGreaterThanOrEqual(expectedRadius - 1);
+    expect(actualRadius).toBeLessThanOrEqual(expectedRadius + 1);
+    expect(Math.abs(actualOpacity - expectedOpacity)).toBeLessThanOrEqual(0.03);
+    canvas.remove();
+  });
+
+  it("matches the projected 3D selected-link shaft edge and opacity at the reference view", () => {
+    const canvas = createCanvas();
+    const selectedGlowOpacity = 0.8;
+    const selectedGlowSpread = 6;
+    const selectedThreeDLinkWidth = 1.5;
+    const linkOuterRadius = selectedThreeDLinkWidth / 2 + selectedGlowSpread;
+    const falloffAtVisibleEdge = 1 - Math.sqrt((MIN_VISIBLE_GLOW_ALPHA / 255) / selectedGlowOpacity);
+    const expectedRadius = linkOuterRadius * falloffAtVisibleEdge * glowReferencePixelsPerWorldUnit;
+    const opacitySampleDistance = 5;
+    const innerRadius = selectedThreeDLinkWidth / 2;
+    const distanceInWorldUnits = (opacitySampleDistance + 0.5) / glowReferencePixelsPerWorldUnit;
+    const falloff = Math.max(0, Math.min(1, (distanceInWorldUnits - innerRadius) / selectedGlowSpread));
+    const expectedOpacity = selectedGlowOpacity * (1 - falloff) ** 2;
+
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      linkStyle: {
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity,
+        selectedGlowSpread,
+      },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0000ff", data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 1, data: {} },
+      ],
+    });
+
+    const link = canvas.getGraphData().links[0];
+    link.source.x = 100;
+    link.source.y = 200;
+    link.target.x = 500;
+    link.target.y = 200;
+    const context = createPixelCanvas(800, 600).getContext("2d");
+    context.setTransform(GLOW_REFERENCE_ZOOM, 0, 0, GLOW_REFERENCE_ZOOM, 0, 0);
+    getLastInstance().callbacks.onZoom?.({ k: GLOW_REFERENCE_ZOOM, x: 0, y: 0 });
+    getLastInstance().callbacks.linkCanvasObject!(link, context, GLOW_REFERENCE_ZOOM);
+
+    const actualRadius = findMagentaRadius(context, 280, 286, 0, 1, 30);
+    const actualOpacity = magentaAlphaAt(context, 280, 286 + opacitySampleDistance);
+    const arrowTipT = 1 - (9 + 0.5 + 2) / (2 * 200);
+    const arrowTipU = 1 - arrowTipT;
+    const arrowTipX = arrowTipU ** 2 * 100
+      + 2 * arrowTipU * arrowTipT * 300
+      + arrowTipT ** 2 * 500;
+    const threeDArrowLength = 8 * 1.5;
+    const arrowConeLength = threeDArrowLength * glowReferencePixelsPerWorldUnit;
+    const arrowBaseScreenX = (
+      arrowTipX - arrowConeLength / GLOW_REFERENCE_ZOOM
+    ) * GLOW_REFERENCE_ZOOM;
+    const arrowBaseX = Math.round(arrowBaseScreenX);
+    const expectedArrowRadius = (threeDArrowLength * 0.25 + selectedGlowSpread)
+      * glowReferencePixelsPerWorldUnit - 0.5;
+    const actualArrowRadius = findMagentaRadius(context, arrowBaseX, 286, 0, 1, 30);
+    const actualArrowOpacity = magentaAlphaAt(context, arrowBaseX, 286 + 8);
+    const arrowProgress = Math.max(0, (arrowBaseX - arrowBaseScreenX) / arrowConeLength);
+    const expectedArrowOpacity = selectedGlowOpacity * (1 - arrowProgress) ** 2;
+    expect(actualRadius).toBeGreaterThanOrEqual(expectedRadius - 1);
+    expect(actualRadius).toBeLessThanOrEqual(expectedRadius + 1);
+    expect(Math.abs(actualOpacity - expectedOpacity)).toBeLessThanOrEqual(0.03);
+    expect(actualArrowRadius).toBeGreaterThanOrEqual(expectedArrowRadius - 1);
+    expect(actualArrowRadius).toBeLessThanOrEqual(expectedArrowRadius + 1);
+    expect(Math.abs(actualArrowOpacity - expectedArrowOpacity)).toBeLessThanOrEqual(0.03);
+    canvas.remove();
   });
 });
 
@@ -707,11 +967,12 @@ describe("node rendering", () => {
     expect(() => canvas.setConfig({ twoD: { nodeStyle: { captionGap } } })).toThrow(RangeError);
   });
 
-  it("draws one shadowed outline using the zoom-scaled legacy node footprint", () => {
+  it("draws one projected radial gradient for the selected-node halo", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       width: 800,
       height: 600,
+      largeGraph: { enabled: false },
       nodeStyle: {
         selectedGlowColor: [255, 0, 0],
         selectedGlowOpacity: 0.6,
@@ -738,16 +999,17 @@ describe("node rendering", () => {
     const effects = observeDrawEffects(ctx);
     instance.callbacks.nodeCanvasObject!(node, ctx);
 
-    expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toEqual([
-      {
-        shadowColor: "rgba(255, 0, 0, 0.6)",
-        shadowBlur: ((9 * 1.2 + 12 * 1.25) * 1.1 - (9 + 1 / 2)) * 1.43 * TWO_D_GLOW_BLUR_SCALE,
-        lineDash: [],
-      },
-    ]);
+    const scale = Reflect.get(canvasUtils, "THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT") / 1.43;
+    const expectedOuterRadius = 9.5
+      + (Reflect.get(canvasUtils, "getSelectedNodeOutlineRadius")(9, 12, 0.6) - 9) * scale;
+    expect(ctx.createRadialGradient).toHaveBeenCalledWith(0, 0, 9.5, 0, 0, expectedOuterRadius);
+    expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
+    const gradient = ctx.createRadialGradient.mock.results[0].value;
+    expect(gradient.addColorStop.mock.calls[0]).toEqual([0, "rgba(255, 0, 0, 0.6)"]);
+    expect(gradient.addColorStop.mock.calls.at(-1)).toEqual([1, "rgba(255, 0, 0, 0)"]);
   });
 
-  it("maps expansion spread and scale to one 2D shadow blur", () => {
+  it("maps expansion spread and scale to a projected radial gradient", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       nodeStyle: { expansionGlow: { spread: 12, spreadScale: 0.8 } },
@@ -769,12 +1031,16 @@ describe("node rendering", () => {
     const effects = observeDrawEffects(ctx);
     instance.callbacks.nodeCanvasObject!(node, ctx);
 
-    const glowStrokes = effects.strokes.filter(effect => effect.shadowBlur > 0);
-    expect(glowStrokes).toHaveLength(1);
-    expect(glowStrokes[0].shadowColor.startsWith("rgba(255, 234, 167,")).toBe(true);
-    expect(Number(glowStrokes[0].shadowColor.slice(glowStrokes[0].shadowColor.lastIndexOf(",") + 1, -1))).toBeCloseTo(0.9, 3);
-    expect(glowStrokes[0].lineDash).toEqual([]);
-    expect(glowStrokes[0].shadowBlur).toBeCloseTo(12 * 0.8 * TWO_D_GLOW_BLUR_SCALE);
+    const outerRadius = Reflect.get(canvasUtils, "getSelectedNodeOutlineRadius")(20, 12 * 0.8, 0.9);
+    const expectedOuterRadius = 20.25
+      + (outerRadius - 20) * Reflect.get(canvasUtils, "THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT");
+    expect(ctx.createRadialGradient).toHaveBeenCalledWith(0, 0, 20.25, 0, 0, expectedOuterRadius);
+    expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
+    const gradient = ctx.createRadialGradient.mock.results[0].value;
+    expect(gradient.addColorStop.mock.calls[0][1]).toContain("rgba(255, 234, 167,");
+    const firstStop = gradient.addColorStop.mock.calls[0][1] as string;
+    expect(Number(firstStop.slice(firstStop.lastIndexOf(",") + 1, -1))).toBeCloseTo(0.9, 3);
+    expect(gradient.addColorStop.mock.calls.at(-1)?.[1]).toContain("rgba(255, 234, 167, 0)");
   });
 
   it("does not multiply node glow into concentric outline rings", () => {
@@ -793,7 +1059,8 @@ describe("node rendering", () => {
     const effects = observeDrawEffects(ctx);
     instance.callbacks.nodeCanvasObject!(node, ctx);
 
-    expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(1);
+    expect(ctx.createRadialGradient).toHaveBeenCalledOnce();
+    expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
   });
 
   it.each([
@@ -819,6 +1086,7 @@ describe("node rendering", () => {
     instance.callbacks.nodeCanvasObject!(node, ctx);
 
     expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
+    expect(ctx.createRadialGradient).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -903,21 +1171,16 @@ describe("node rendering", () => {
 
     const selectedCtx = createCtxSpy();
     const selectedEffects = observeDrawEffects(selectedCtx);
-    const selectedStyles = trackStrokeStyles(selectedCtx);
     instance.callbacks.nodeCanvasObject!(selectedNode, selectedCtx);
 
     const unselectedCtx = createCtxSpy();
-    const unselectedStyles = trackStrokeStyles(unselectedCtx);
     instance.callbacks.nodeCanvasObject!(unselectedNode, unselectedCtx);
 
-    expect(selectedStyles.some((style) => style.includes("59, 130, 246"))).toBe(true);
-    expect(unselectedStyles.some((style) => style.includes("59, 130, 246"))).toBe(false);
-    expect(selectedEffects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(1);
-    expect(Math.max(...selectedCtx.arc.mock.calls.map((call) => call[2]))).toBeCloseTo(20.5);
-    expect(Math.max(...selectedStyles
-      .filter((style) => style.includes("59, 130, 246"))
-      .map((style) => Number(style.slice(style.lastIndexOf(",") + 1, -1)))))
-      .toBeGreaterThan(0.4);
+    expect(selectedCtx.createRadialGradient).toHaveBeenCalledOnce();
+    expect(unselectedCtx.createRadialGradient).not.toHaveBeenCalled();
+    expect(selectedEffects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
+    const gradient = selectedCtx.createRadialGradient.mock.results[0].value;
+    expect(gradient.addColorStop.mock.calls[0][1]).toContain("59, 130, 246, 0.8");
   });
 
   it("hides the selected halo during the expansion pulse and restores it afterward", () => {
@@ -936,21 +1199,24 @@ describe("node rendering", () => {
       node.expand = [true, new Date(startedAt)];
       instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
 
-      const drawStyles = () => {
+      const drawFrame = () => {
         const ctx = createCtxSpy();
         const styles = trackStrokeStyles(ctx);
         instance.callbacks.nodeCanvasObject!(node, ctx);
-        return styles;
+        const gradients = ctx.createRadialGradient.mock.results.map((result) => result.value);
+        return { ctx, styles, gradients };
       };
 
-      const activeStyles = drawStyles();
-      expect(activeStyles.some((style) => style.includes("59, 130, 246"))).toBe(false);
-      expect(activeStyles.some((style) => style.includes("255, 234, 167"))).toBe(true);
+      const active = drawFrame();
+      expect(active.gradients).toHaveLength(1);
+      expect(active.gradients[0].addColorStop.mock.calls[0][1]).toContain("255, 234, 167, 0.9");
+      expect(active.styles.some((style) => style.includes("255, 234, 167"))).toBe(false);
 
       now.mockReturnValue(startedAt + 10001);
-      const expiredStyles = drawStyles();
-      expect(expiredStyles.some((style) => style.includes("59, 130, 246"))).toBe(true);
-      expect(expiredStyles.some((style) => style.includes("255, 234, 167"))).toBe(false);
+      const expired = drawFrame();
+      expect(expired.gradients).toHaveLength(1);
+      expect(expired.gradients[0].addColorStop.mock.calls[0][1]).toContain("59, 130, 246");
+      expect(expired.styles.some((style) => style.includes("255, 234, 167"))).toBe(false);
     } finally {
       now.mockRestore();
     }
@@ -970,18 +1236,17 @@ describe("node rendering", () => {
       node.expand = [true, new Date(startedAt)];
       instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
 
-      const maxPulseOpacity = () => {
+      const pulseOpacity = () => {
         const ctx = createCtxSpy();
-        const effects = observeDrawEffects(ctx);
         instance.callbacks.nodeCanvasObject!(node, ctx);
-        return Math.max(...effects.strokes
-          .filter((effect) => effect.shadowColor.startsWith("rgba(255, 234, 167,"))
-          .map((effect) => Number(effect.shadowColor.slice(effect.shadowColor.lastIndexOf(",") + 1, -1))));
+        const gradient = ctx.createRadialGradient.mock.results[0].value;
+        const firstStop = gradient.addColorStop.mock.calls[0][1] as string;
+        return Number(firstStop.slice(firstStop.lastIndexOf(",") + 1, -1));
       };
 
-      const initialOpacity = maxPulseOpacity();
+      const initialOpacity = pulseOpacity();
       now.mockReturnValue(startedAt + 5000);
-      expect(maxPulseOpacity()).toBeLessThan(initialOpacity);
+      expect(pulseOpacity()).toBeLessThan(initialOpacity);
     } finally {
       now.mockRestore();
     }
@@ -1091,7 +1356,8 @@ describe("node rendering", () => {
     const effects = observeDrawEffects(ctx);
     instance.callbacks.nodeCanvasObject!(node, ctx);
 
-    expect(effects.strokes.some((effect) => effect.shadowBlur === ((20 * 1.2 + 12 * 1.25) * 1.1 - (20 + 0.5)) * TWO_D_GLOW_BLUR_SCALE)).toBe(true);
+    expect(ctx.createRadialGradient).toHaveBeenCalledOnce();
+    expect(effects.strokes.filter((effect) => effect.shadowBlur > 0)).toHaveLength(0);
   });
 
   it("resolves caption from captionsKeys with fuzzy match", () => {
@@ -1653,15 +1919,15 @@ describe("link rendering", () => {
     const selectedCtx = createCtxSpy();
     const selectedEffects = observeDrawEffects(selectedCtx);
     instance.callbacks.linkCanvasObject!(link, selectedCtx, 1);
-    expect(selectedEffects.strokes.some(effect => effect.shadowColor === "rgba(59, 130, 246, 0.8)")).toBe(true);
-    expect(selectedEffects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(1);
-    expect(selectedEffects.fills.filter(effect => effect.shadowBlur > 0)).toHaveLength(1);
+    expect(selectedCtx.createLinearGradient).toHaveBeenCalledTimes(2);
+    expect(selectedEffects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
+    expect(selectedEffects.fills.filter(effect => effect.shadowColor === "rgba(59, 130, 246, 0.8)")).toHaveLength(0);
     expect(selectedCtx.stroke.mock.calls.length).toBe(unselectedCtx.stroke.mock.calls.length + 1);
     expect(selectedEffects.lineCaps).toContain("round");
     expect(selectedCtx.lineCap).toBe("butt");
   });
 
-  it("uses zoom-scaled shadow for the curved dashed link shaft and its arrow", () => {
+  it("uses projected gradients for the dashed shaft and tapered arrow halo", () => {
     const selectedGlowOpacity = 0.72;
     const selectedGlowSpread = 6;
     const canvas = createCanvas();
@@ -1707,15 +1973,10 @@ describe("link rendering", () => {
     const effects = observeDrawEffects(ctx);
     instance.callbacks.linkCanvasObject!(link, ctx, 1.43);
 
-    const shadowedShaft = effects.strokes.filter(effect => effect.shadowColor === "rgba(4, 5, 6, 0.72)");
     const shadowedArrow = effects.fills.filter(effect => effect.shadowColor === "rgba(4, 5, 6, 0.72)");
-    const expectedBlur = selectedGlowSpread * 1.43 * TWO_D_GLOW_BLUR_SCALE;
-    expect(shadowedShaft).toEqual([
-      { shadowColor: "rgba(4, 5, 6, 0.72)", shadowBlur: expectedBlur, lineDash: [4, 2] },
-    ]);
-    expect(shadowedArrow).toEqual([
-      { shadowColor: "rgba(4, 5, 6, 0.72)", shadowBlur: expectedBlur, lineDash: [] },
-    ]);
+    expect(ctx.createLinearGradient).toHaveBeenCalledTimes(2);
+    expect(effects.strokes[0].lineDash).toEqual([4, 2]);
+    expect(shadowedArrow).toHaveLength(0);
     expect(ctx.globalAlpha).toBe(0.37);
     expect(ctx.shadowColor).toBe("rgba(9, 8, 7, 0.3)");
     expect(ctx.shadowBlur).toBe(3);
@@ -1757,16 +2018,18 @@ describe("link rendering", () => {
     instance.callbacks.linkCanvasObject!(link, zeroSpreadCtx, 1);
     expect(zeroSpreadStyles.some(style => style.startsWith("rgba(59, 130, 246,"))).toBe(false);
     expect(zeroSpreadEffects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
+    expect(zeroSpreadCtx.createLinearGradient).not.toHaveBeenCalled();
 
     canvas.setConfig({ linkStyle: { selectedGlowSpread: 6, selectedGlowOpacity: 0 } });
     const zeroOpacityCtx = createCtxSpy();
     const zeroOpacityEffects = observeDrawEffects(zeroOpacityCtx);
     instance.callbacks.linkCanvasObject!(link, zeroOpacityCtx, 1);
     expect(zeroOpacityEffects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
+    expect(zeroOpacityCtx.createLinearGradient).not.toHaveBeenCalled();
     canvas.remove();
   });
 
-  it("maps selected link opacity directly to the single shadow color", () => {
+  it("maps selected link opacity to its shaft and tapered arrow gradients", () => {
     const selectedGlowOpacity = 0.72;
     const spread = 6;
     const canvas = createCanvas();
@@ -1799,12 +2062,15 @@ describe("link rendering", () => {
     const effects = observeDrawEffects(ctx);
     instance.callbacks.linkCanvasObject!(link, ctx, 1);
 
-    expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toEqual([
-      { shadowColor: "rgba(59, 130, 246, 0.72)", shadowBlur: spread * TWO_D_GLOW_BLUR_SCALE, lineDash: [] },
-    ]);
-    expect(effects.fills.filter(effect => effect.shadowBlur > 0)).toEqual([
-      { shadowColor: "rgba(59, 130, 246, 0.72)", shadowBlur: spread * TWO_D_GLOW_BLUR_SCALE, lineDash: [] },
-    ]);
+    expect(ctx.createLinearGradient).toHaveBeenCalledTimes(2);
+    const shaftGradient = ctx.createLinearGradient.mock.results[0].value;
+    const arrowGradient = ctx.createLinearGradient.mock.results[1].value;
+    expect(shaftGradient.addColorStop.mock.calls[0][1]).toContain("59, 130, 246, 0");
+    expect(shaftGradient.addColorStop.mock.calls[8][1]).toBe("rgba(59, 130, 246, 0.72)");
+    expect(arrowGradient.addColorStop.mock.calls[0][1]).toBe("rgba(59, 130, 246, 0.72)");
+    expect(arrowGradient.addColorStop.mock.calls.at(-1)?.[1]).toBe("rgba(59, 130, 246, 0)");
+    expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
+    expect(effects.fills.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
     canvas.remove();
   });
 

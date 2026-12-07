@@ -17,6 +17,7 @@ import {
   ARROW_SIZE,
   LINK_DISTANCE,
   LINK_WIDTH,
+  SELECTED_LINK_WIDTH_SCALE,
   getContrastTextColor,
   getNodeDisplayText,
   getSelectedNodeOutlineRadius,
@@ -31,12 +32,6 @@ import type { LayoutNode } from "./force-layout.js";
 
 /** Selected nodes get an outline shell this much larger than the node. */
 const SELECTED_OUTLINE_SCALE = 1.2;
-
-/**
- * Links are drawn as hairlines; a selected link becomes a tube this many world
- * units wide per unit of `link.width`, with a proportionally longer arrowhead.
- */
-const SELECTED_LINK_WIDTH = 1.5;
 
 /**
  * Captions are drawn on a canvas texture this many pixels tall, then scaled
@@ -1292,7 +1287,7 @@ export class Graph3D {
     this.graph
       .linkWidth((link) => (
         this.isLinkSelected(link)
-          ? selectedWidth ?? Math.max(link.width ?? LINK_WIDTH, unselectedWidth) * SELECTED_LINK_WIDTH
+          ? selectedWidth ?? Math.max(link.width ?? LINK_WIDTH, unselectedWidth) * SELECTED_LINK_WIDTH_SCALE
           : unselectedWidth
       ));
     this.updateArrows();
@@ -1328,7 +1323,7 @@ export class Graph3D {
 
   private arrowLength(link: GraphLink) {
     return this.details.arrows
-      ? (link.arrowSize ?? ARROW_SIZE) * (this.isLinkSelected(link) ? SELECTED_LINK_WIDTH : 1)
+      ? (link.arrowSize ?? ARROW_SIZE) * (this.isLinkSelected(link) ? SELECTED_LINK_WIDTH_SCALE : 1)
       : 0;
   }
 
@@ -1859,7 +1854,7 @@ export class Graph3D {
     const unselectedWidth = this.host.config.modeConfig.threeD.linkWidth;
     return state.selected
       ? this.host.config.modeConfig.threeD.linkWidthSelected
-        ?? Math.max(link.width ?? LINK_WIDTH, unselectedWidth) * SELECTED_LINK_WIDTH
+        ?? Math.max(link.width ?? LINK_WIDTH, unselectedWidth) * SELECTED_LINK_WIDTH_SCALE
       : unselectedWidth;
   }
 

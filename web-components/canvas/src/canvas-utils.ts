@@ -49,6 +49,10 @@ export const SELECTED_BORDER_SCALE = 1.05;
 export const SELECTED_GLOW_OPACITY_SCALE = 0.9;
 /** Default link line width, in screen pixels (divided by globalScale so it stays constant while zooming) */
 export const LINK_WIDTH = 1;
+/** Selected 3D links scale their inherited width by this amount. */
+export const SELECTED_LINK_WIDTH_SCALE = 1.5;
+/** CSS pixels per 3D world unit in the default reference view used for glow parity. */
+export const THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT = 1.566;
 /** Default link label font size (world units — scales with zoom) */
 export const LINK_FONT_SIZE = 6;
 /** Default link arrowhead length (world units — scales with zoom) */
@@ -64,13 +68,6 @@ export function getSelectedNodeOutlineRadius(
     return nodeSize * SELECTED_BORDER_SCALE;
   }
   return (nodeSize * 1.2 + selectedGlowSpread * 1.25) * 1.1;
-}
-
-// Matched the measured 2D and 3D halo widths (9px vs 34px at zoom 1.43).
-const TWO_D_GLOW_BLUR_CALIBRATION = 3.29;
-
-export function get2DGlowBlur(legacySpread: number, zoom: number): number {
-  return legacySpread * zoom * TWO_D_GLOW_BLUR_CALIBRATION;
 }
 
 type NodePair = [number, number];

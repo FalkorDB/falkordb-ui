@@ -38,6 +38,7 @@ function createCtxSpy() {
     strokeRect: vi.fn(),
     clearRect: vi.fn(),
     getLineDash: vi.fn(() => []),
+    createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
     measureText: vi.fn(() => ({
       width: 10,
       actualBoundingBoxAscent: 2,
