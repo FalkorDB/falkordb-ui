@@ -432,6 +432,120 @@ describe("2D glow rendered pixels", () => {
     canvas.remove();
   });
 
+  it("preserves the full selected-link glow corridor at extreme zoom-out", () => {
+    const zoom = 0.05;
+    const selectedGlowSpread = 8;
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      nodeStyle: { strokeWidthUnselected: 0 },
+      linkStyle: {
+        edgeGap: 0,
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity: 0.8,
+        selectedGlowSpread,
+      },
+      threeD: { linkWidth: 1.5, linkWidthSelected: 1.5 },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#00ff00", size: 40, data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0000ff", size: 40, data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 1, arrowSize: 0, data: {} },
+      ],
+    });
+
+    const link = canvas.getGraphData().links[0];
+    link.source.x = 1000;
+    link.source.y = 4000;
+    link.target.x = 9000;
+    link.target.y = 4000;
+    const context = createPixelCanvas(800, 600).getContext("2d");
+    context.setTransform(zoom, 0, 0, zoom, 0, 0);
+    getLastInstance().callbacks.onZoom?.({ k: zoom, x: 0, y: 0 });
+    getLastInstance().callbacks.linkCanvasObject!(link, context, zoom);
+
+    const glowRadius = (0.75 + selectedGlowSpread) * glowReferencePixelsPerWorldUnit / zoom;
+    const clipRadius = 40 + 2 * glowRadius;
+    const sampleRadius = clipRadius * 0.3;
+    const sampleAngle = 0.45;
+    const sampleX = (link.source.x + sampleRadius * Math.cos(sampleAngle)) * zoom;
+    const sampleY = (link.source.y + sampleRadius * Math.sin(sampleAngle)) * zoom;
+
+    getLastInstance().callbacks.nodeCanvasObject!(link.source, context);
+    getLastInstance().callbacks.nodeCanvasObject!(link.target, context);
+    expect(magentaAlphaAt(context, sampleX, sampleY)).toBeGreaterThan(0.1);
+    expect(countMagentaPixels(context, 49, 199, 3, 3)).toBe(0);
+    expect(countMagentaPixels(context, 449, 199, 3, 3)).toBe(0);
+    canvas.remove();
+  });
+
+  it("preserves the selected-link glow corridor on a curved link at low zoom", () => {
+    const zoom = 0.05;
+    const selectedGlowSpread = 8;
+    const curvature = 0.2;
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      nodeStyle: { strokeWidthUnselected: 0 },
+      linkStyle: {
+        edgeGap: 0,
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity: 0.8,
+        selectedGlowSpread,
+      },
+      threeD: { linkWidth: 1.5, linkWidthSelected: 1.5 },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#00ff00", size: 40, data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0000ff", size: 40, data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 1, curve2D: curvature, arrowSize: 0, data: {} },
+      ],
+    });
+
+    const link = canvas.getGraphData().links[0];
+    link.source.x = 1000;
+    link.source.y = 4000;
+    link.target.x = 9000;
+    link.target.y = 4000;
+    const controlX = (link.source.x + link.target.x) / 2;
+    const controlY = link.source.y - curvature * (link.target.x - link.source.x);
+    const glowRadius = (0.75 + selectedGlowSpread) * glowReferencePixelsPerWorldUnit / zoom;
+    const clipRadius = 40 + 2 * glowRadius;
+    const sampleRadius = clipRadius * 0.2;
+    const context = createPixelCanvas(800, 600).getContext("2d");
+    context.setTransform(zoom, 0, 0, zoom, 0, 0);
+    const sampleAtEndpoint = (x: number, y: number, directionX: number, directionY: number) => {
+      const angle = Math.atan2(directionY, directionX) + 0.45;
+      const sampleX = (x + sampleRadius * Math.cos(angle)) * zoom;
+      const sampleY = (y + sampleRadius * Math.sin(angle)) * zoom;
+      return countMagentaPixels(context, Math.round(sampleX) - 1, Math.round(sampleY) - 1, 3, 3);
+    };
+    getLastInstance().callbacks.onZoom?.({ k: zoom, x: 0, y: 0 });
+    getLastInstance().callbacks.linkCanvasObject!(link, context, zoom);
+
+    getLastInstance().callbacks.nodeCanvasObject!(link.source, context);
+    getLastInstance().callbacks.nodeCanvasObject!(link.target, context);
+    expect(sampleAtEndpoint(link.source.x, link.source.y, controlX - link.source.x, controlY - link.source.y))
+      .toBeGreaterThan(0);
+    expect(sampleAtEndpoint(link.target.x, link.target.y, controlX - link.target.x, controlY - link.target.y))
+      .toBeGreaterThan(0);
+    expect(countMagentaPixels(context, 49, 199, 3, 3)).toBe(0);
+    expect(countMagentaPixels(context, 449, 199, 3, 3)).toBe(0);
+    canvas.remove();
+  });
+
   it("uses the local tangent for a curved selected-link glow", () => {
     const selectedGlowOpacity = 0.72;
     const canvas = createCanvas();

@@ -2709,7 +2709,9 @@ class FalkorDBCanvas extends HTMLElement {
         + borderWidth + this.edgeGap;
       const radius = nodeRadius + glowRadius * 2;
       const angle = Math.atan2(directionY, directionX);
-      const halfAngle = Math.asin(Math.min(0.42, glowRadius / (nodeRadius + glowRadius)));
+      const previousHalfAngle = Math.asin(Math.min(0.42, glowRadius / (nodeRadius + glowRadius)));
+      const geometryHalfAngle = Math.asin(Math.min(1, glowRadius / radius));
+      const halfAngle = Math.max(previousHalfAngle, geometryHalfAngle);
       const startAngle = angle + halfAngle;
       const endAngle = angle + Math.PI * 2 - halfAngle;
 
