@@ -151,7 +151,7 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("wraps the arrow in a radial halo that tapers to its tip", () => {
+  it("wraps the arrow silhouette in a camera-facing halo with a soft tip", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -161,21 +161,66 @@ describe("3D edge shaft", () => {
     const arrowBounds = new THREE.Box3().setFromObject(arrowGlow);
     const boundsSize = arrowBounds.getSize(new THREE.Vector3());
     const positions = arrowGlow.geometry.getAttribute("position");
+    const centers = arrowGlow.geometry.getAttribute("ribbonCenter");
+    const sides = arrowGlow.geometry.getAttribute("ribbonSide");
+    const radii = arrowGlow.geometry.getAttribute("ribbonRadius");
+    expect(centers).toBeDefined();
+    expect(sides).toBeDefined();
+    expect(radii).toBeDefined();
+    if (!centers || !sides || !radii) {
+      shaft.dispose();
+      return;
+    }
     const tipRadii = Array.from({ length: positions.count }, (_, index) => index)
-      .filter(index => positions.getX(index) > 186 - 1e-5)
+      .filter(index => centers.getX(index) > 186 - 1e-5 && sides.getX(index) !== 0)
+      .map(index => Math.hypot(positions.getY(index), positions.getZ(index)));
+    const tipCenterRadii = Array.from({ length: positions.count }, (_, index) => index)
+      .filter(index => centers.getX(index) > 186 - 1e-5 && sides.getX(index) === 0)
       .map(index => Math.hypot(positions.getY(index), positions.getZ(index)));
 
     expect(arrowBounds.min.x).toBeCloseTo(166);
     expect(arrowBounds.max.x).toBeCloseTo(186);
-    expect(boundsSize.y).toBeGreaterThan(20);
-    expect(boundsSize.z).toBeGreaterThan(20);
+    expect(boundsSize.y).toBeCloseTo(22);
+    expect(boundsSize.z).toBeCloseTo(0);
     expect(tipRadii.length).toBeGreaterThan(0);
-    expect(Math.max(...tipRadii)).toBeLessThan(1e-4);
+    expect(Math.max(...tipRadii)).toBeCloseTo(6);
+    expect(Math.max(...tipCenterRadii)).toBeCloseTo(0);
+    expect(Math.max(...Array.from({ length: radii.count }, (_, index) => radii.getX(index)))).toBeCloseTo(11);
+    shaft.dispose();
+  });
+
+  it("uses a tapered arrow silhouette with a shared radial falloff profile", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20);
+
+    const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
+    expect(connectedComponentCount(arrowGlow.geometry)).toBe(1);
+    const arrowFalloff = arrowGlow.geometry.getAttribute("glowFalloff");
+    const arrowTipFalloff = arrowGlow.geometry.getAttribute("glowTipFalloff");
+    const arrowRadii = arrowGlow.geometry.getAttribute("ribbonRadius");
+    const shaftTipFalloff = shaftGlow.geometry.getAttribute("glowTipFalloff");
+
+    expect(arrowTipFalloff).toBeDefined();
+    expect(shaftTipFalloff).toBeDefined();
+    expect(Array.from({ length: arrowFalloff.count }, (_, index) => arrowFalloff.getX(index))
+      .every(falloff => falloff === 0 || falloff === 1)).toBe(true);
+    expect(arrowFalloff.count).toBeLessThanOrEqual(600);
+    expect(Array.from({ length: arrowTipFalloff.count }, (_, index) => arrowTipFalloff.getX(index))
+      .every(falloff => falloff === 0)).toBe(true);
+    expect(Math.min(...Array.from({ length: arrowRadii.count }, (_, index) => arrowRadii.getX(index)))).toBeCloseTo(0);
+    expect(Math.max(...Array.from({ length: arrowRadii.count }, (_, index) => arrowRadii.getX(index)))).toBeCloseTo(11);
+    expect(Array.from({ length: shaftTipFalloff.count }, (_, index) => shaftTipFalloff.getX(index))
+      .every(falloff => falloff === 0)).toBe(true);
+
+    const shader = (arrowGlow.material as THREE.ShaderMaterial).fragmentShader;
+    expect(shader).toContain("glowOpacity * radialFalloff * tipFalloff");
     shaft.dispose();
   });
 
   it.each(["side", "top", "end-on"] as const)(
-    "keeps the radial arrow halo camera-independent from a %s camera",
+    "keeps the arrow halo flat and at a stable spread from a %s camera",
     view => {
       const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
       shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
@@ -183,7 +228,16 @@ describe("3D edge shaft", () => {
 
       const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
       const positions = arrowGlow.geometry.getAttribute("position");
-      const initialPositions = Array.from(positions.array);
+      const centers = arrowGlow.geometry.getAttribute("ribbonCenter");
+      const sides = arrowGlow.geometry.getAttribute("ribbonSide");
+      const radii = arrowGlow.geometry.getAttribute("ribbonRadius");
+      expect(centers).toBeDefined();
+      expect(sides).toBeDefined();
+      expect(radii).toBeDefined();
+      if (!centers || !sides || !radii) {
+        shaft.dispose();
+        return;
+      }
 
       const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
       const cameraPositions = {
@@ -205,15 +259,45 @@ describe("3D edge shaft", () => {
       );
 
       for (let index = 0; index < positions.count; index++) {
-        expect(positions.getX(index)).toBeCloseTo(initialPositions[index * 3]);
-        expect(positions.getY(index)).toBeCloseTo(initialPositions[index * 3 + 1]);
-        expect(positions.getZ(index)).toBeCloseTo(initialPositions[index * 3 + 2]);
-        expect(Number.isFinite(positions.getY(index))).toBe(true);
-        expect(Number.isFinite(positions.getZ(index))).toBe(true);
+        const center = new THREE.Vector3().fromBufferAttribute(centers, index);
+        const position = new THREE.Vector3().fromBufferAttribute(positions, index);
+        const viewDirection = camera.position.clone().sub(center).normalize();
+        const offset = position.sub(center);
+        expect(Math.abs(offset.dot(viewDirection))).toBeLessThan(1e-4);
+        expect(offset.length()).toBeCloseTo(Math.abs(sides.getX(index)) * radii.getX(index), 4);
       }
       shaft.dispose();
     },
   );
+
+  it("joins the shaft and arrow halos at the same path point", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20, 6, 4);
+
+    const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
+    const shaftCenters = shaftGlow.geometry.getAttribute("ribbonCenter");
+    const arrowCenters = arrowGlow.geometry.getAttribute("ribbonCenter");
+    const shaftRadii = shaftGlow.geometry.getAttribute("ribbonRadius");
+    const arrowRadii = arrowGlow.geometry.getAttribute("ribbonRadius");
+    expect(shaftCenters).toBeDefined();
+    expect(arrowCenters).toBeDefined();
+    expect(shaftRadii).toBeDefined();
+    expect(arrowRadii).toBeDefined();
+    if (!shaftCenters || !arrowCenters || !shaftRadii || !arrowRadii) {
+      shaft.dispose();
+      return;
+    }
+    const lastShaftVertex = shaftCenters.count - 3;
+    const shaftEnd = new THREE.Vector3().fromBufferAttribute(shaftCenters, lastShaftVertex);
+    const arrowStart = new THREE.Vector3().fromBufferAttribute(arrowCenters, 0);
+
+    expect(shaftEnd.distanceTo(arrowStart)).toBeCloseTo(0);
+    expect(shaftRadii.getX(lastShaftVertex)).toBeGreaterThan(0);
+    expect(arrowRadii.getX(0)).toBeGreaterThan(shaftRadii.getX(lastShaftVertex));
+    shaft.dispose();
+  });
 
   it("keeps the curved arrow halo centered on its path", () => {
     const curve = new THREE.QuadraticBezierCurve3(start, new THREE.Vector3(100, 120, 35), end);

@@ -2442,30 +2442,7 @@ class FalkorDBCanvas extends HTMLElement {
     const innerRadius = threeDLinkWidth / 2 * unitsToGraph;
     const spread = selectedGlowSpread * unitsToGraph;
     const outerRadius = innerRadius + spread;
-    const frame = this.getLinkGlowFrame(path);
-    const [red, green, blue] = selectedGlowColor;
-    const gradient = ctx.createLinearGradient(
-      frame.x - frame.normalX * outerRadius,
-      frame.y - frame.normalY * outerRadius,
-      frame.x + frame.normalX * outerRadius,
-      frame.y + frame.normalY * outerRadius,
-    );
-    const gradientSteps = 8;
-    for (let step = 0; step <= gradientSteps; step++) {
-      const falloff = 1 - step / gradientSteps;
-      const alpha = selectedGlowOpacity * (1 - falloff) ** 2;
-      const offset = step * spread / (gradientSteps * 2 * outerRadius);
-      gradient.addColorStop(offset, `rgba(${red}, ${green}, ${blue}, ${alpha})`);
-      if (step === gradientSteps) {
-        gradient.addColorStop(0.5, `rgba(${red}, ${green}, ${blue}, ${alpha})`);
-      }
-    }
-    for (let step = gradientSteps; step >= 0; step--) {
-      const falloff = 1 - step / gradientSteps;
-      const alpha = selectedGlowOpacity * (1 - falloff) ** 2;
-      const offset = 1 - step * spread / (gradientSteps * 2 * outerRadius);
-      if (offset > 0.5) gradient.addColorStop(offset, `rgba(${red}, ${green}, ${blue}, ${alpha})`);
-    }
+    const segmentCount = this.getLinkGlowSegmentCount(path, outerRadius * 0.25);
 
     ctx.save();
     const sourceControl = path.kind === "quadratic" ? path.control : path.control1;
@@ -2480,8 +2457,96 @@ class FalkorDBCanvas extends HTMLElement {
     ctx.shadowBlur = 0;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
-    ctx.strokeStyle = gradient;
     ctx.lineWidth = outerRadius * 2;
+
+    for (let segment = 0; segment < segmentCount; segment++) {
+      const startFrame = this.getLinkGlowFrame(path, segment / segmentCount);
+      const endFrame = this.getLinkGlowFrame(path, (segment + 1) / segmentCount);
+      const middleFrame = this.getLinkGlowFrame(path, (segment + 0.5) / segmentCount);
+      const clipStartX = startFrame.x - (segment === 0 ? startFrame.tangentX * outerRadius : 0);
+      const clipStartY = startFrame.y - (segment === 0 ? startFrame.tangentY * outerRadius : 0);
+      const clipEndX = endFrame.x + (segment === segmentCount - 1 ? endFrame.tangentX * outerRadius : 0);
+      const clipEndY = endFrame.y + (segment === segmentCount - 1 ? endFrame.tangentY * outerRadius : 0);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(
+        clipStartX + startFrame.normalX * outerRadius,
+        clipStartY + startFrame.normalY * outerRadius,
+      );
+      ctx.lineTo(
+        clipEndX + endFrame.normalX * outerRadius,
+        clipEndY + endFrame.normalY * outerRadius,
+      );
+      ctx.lineTo(
+        clipEndX - endFrame.normalX * outerRadius,
+        clipEndY - endFrame.normalY * outerRadius,
+      );
+      ctx.lineTo(
+        clipStartX - startFrame.normalX * outerRadius,
+        clipStartY - startFrame.normalY * outerRadius,
+      );
+      ctx.closePath();
+      ctx.clip();
+
+      ctx.beginPath();
+      this.traceLinkGlowPath(ctx, path);
+      ctx.strokeStyle = this.createSelectedLinkGlowGradient(
+        ctx,
+        middleFrame.x,
+        middleFrame.y,
+        middleFrame.normalX,
+        middleFrame.normalY,
+        innerRadius,
+        spread,
+        selectedGlowColor,
+        selectedGlowOpacity,
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  private createSelectedLinkGlowGradient(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    normalX: number,
+    normalY: number,
+    innerRadius: number,
+    spread: number,
+    color: [number, number, number],
+    opacity: number,
+  ) {
+    const outerRadius = innerRadius + spread;
+    const gradient = ctx.createLinearGradient(
+      x - normalX * outerRadius,
+      y - normalY * outerRadius,
+      x + normalX * outerRadius,
+      y + normalY * outerRadius,
+    );
+    const gradientSteps = 8;
+    const [red, green, blue] = color;
+    for (let step = 0; step <= gradientSteps; step++) {
+      const falloff = 1 - step / gradientSteps;
+      const alpha = opacity * (1 - falloff) ** 2;
+      const offset = step * spread / (gradientSteps * 2 * outerRadius);
+      gradient.addColorStop(offset, `rgba(${red}, ${green}, ${blue}, ${alpha})`);
+      if (step === gradientSteps) {
+        gradient.addColorStop(0.5, `rgba(${red}, ${green}, ${blue}, ${alpha})`);
+      }
+    }
+    for (let step = gradientSteps; step >= 0; step--) {
+      const falloff = 1 - step / gradientSteps;
+      const alpha = opacity * (1 - falloff) ** 2;
+      const offset = 1 - step * spread / (gradientSteps * 2 * outerRadius);
+      if (offset > 0.5) gradient.addColorStop(offset, `rgba(${red}, ${green}, ${blue}, ${alpha})`);
+    }
+    return gradient;
+  }
+
+  private traceLinkGlowPath(ctx: CanvasRenderingContext2D, path: LinkGlowPath) {
     ctx.moveTo(path.start.x, path.start.y);
     if (path.kind === "quadratic") {
       ctx.quadraticCurveTo(path.control.x, path.control.y, path.end.x, path.end.y);
@@ -2495,38 +2560,95 @@ class FalkorDBCanvas extends HTMLElement {
         path.end.y,
       );
     }
-    ctx.stroke();
-    ctx.restore();
   }
 
-  private getLinkGlowFrame(path: LinkGlowPath) {
+  private getLinkGlowFrame(path: LinkGlowPath, progress = 0.5) {
+    const inverseProgress = 1 - progress;
     let x: number;
     let y: number;
     let tangentX: number;
     let tangentY: number;
     if (path.kind === "quadratic") {
-      x = (path.start.x + 2 * path.control.x + path.end.x) / 4;
-      y = (path.start.y + 2 * path.control.y + path.end.y) / 4;
-      tangentX = path.end.x - path.start.x;
-      tangentY = path.end.y - path.start.y;
+      x = inverseProgress ** 2 * path.start.x
+        + 2 * inverseProgress * progress * path.control.x
+        + progress ** 2 * path.end.x;
+      y = inverseProgress ** 2 * path.start.y
+        + 2 * inverseProgress * progress * path.control.y
+        + progress ** 2 * path.end.y;
+      tangentX = 2 * inverseProgress * (path.control.x - path.start.x)
+        + 2 * progress * (path.end.x - path.control.x);
+      tangentY = 2 * inverseProgress * (path.control.y - path.start.y)
+        + 2 * progress * (path.end.y - path.control.y);
     } else {
-      x = (path.start.x + 3 * path.control1.x + 3 * path.control2.x + path.end.x) / 8;
-      y = (path.start.y + 3 * path.control1.y + 3 * path.control2.y + path.end.y) / 8;
-      tangentX = 0.75 * (path.control1.x - path.start.x)
-        + 1.5 * (path.control2.x - path.control1.x)
-        + 0.75 * (path.end.x - path.control2.x);
-      tangentY = 0.75 * (path.control1.y - path.start.y)
-        + 1.5 * (path.control2.y - path.control1.y)
-        + 0.75 * (path.end.y - path.control2.y);
+      x = inverseProgress ** 3 * path.start.x
+        + 3 * inverseProgress ** 2 * progress * path.control1.x
+        + 3 * inverseProgress * progress ** 2 * path.control2.x
+        + progress ** 3 * path.end.x;
+      y = inverseProgress ** 3 * path.start.y
+        + 3 * inverseProgress ** 2 * progress * path.control1.y
+        + 3 * inverseProgress * progress ** 2 * path.control2.y
+        + progress ** 3 * path.end.y;
+      tangentX = 3 * inverseProgress ** 2 * (path.control1.x - path.start.x)
+        + 6 * inverseProgress * progress * (path.control2.x - path.control1.x)
+        + 3 * progress ** 2 * (path.end.x - path.control2.x);
+      tangentY = 3 * inverseProgress ** 2 * (path.control1.y - path.start.y)
+        + 6 * inverseProgress * progress * (path.control2.y - path.control1.y)
+        + 3 * progress ** 2 * (path.end.y - path.control2.y);
     }
 
     const tangentLength = Math.hypot(tangentX, tangentY);
+    const safeTangentLength = tangentLength || 1;
     return {
       x,
       y,
+      tangentX: tangentX / safeTangentLength,
+      tangentY: tangentY / safeTangentLength,
       normalX: tangentLength > 0 ? -tangentY / tangentLength : 0,
       normalY: tangentLength > 0 ? tangentX / tangentLength : 1,
     };
+  }
+
+  private getLinkGlowSegmentCount(path: LinkGlowPath, maxDeviation: number) {
+    const maxSegments = 128;
+    const maxTurnPerSegment = Math.PI / 18;
+    let segmentCount = 1;
+
+    while (segmentCount < maxSegments) {
+      let needsSubdivision = false;
+      for (let segment = 0; segment < segmentCount && !needsSubdivision; segment++) {
+        const startProgress = segment / segmentCount;
+        const endProgress = (segment + 1) / segmentCount;
+        const startFrame = this.getLinkGlowFrame(path, startProgress);
+        const endFrame = this.getLinkGlowFrame(path, endProgress);
+        const tangentDot = Math.max(-1, Math.min(
+          1,
+          startFrame.tangentX * endFrame.tangentX + startFrame.tangentY * endFrame.tangentY,
+        ));
+        if (Math.acos(tangentDot) > maxTurnPerSegment) {
+          needsSubdivision = true;
+          break;
+        }
+
+        for (let sample = 1; sample < 4; sample++) {
+          const ratio = sample / 4;
+          const frame = this.getLinkGlowFrame(
+            path,
+            startProgress + (endProgress - startProgress) * ratio,
+          );
+          const chordX = startFrame.x + (endFrame.x - startFrame.x) * ratio;
+          const chordY = startFrame.y + (endFrame.y - startFrame.y) * ratio;
+          if (Math.hypot(frame.x - chordX, frame.y - chordY) > maxDeviation) {
+            needsSubdivision = true;
+            break;
+          }
+        }
+      }
+
+      if (!needsSubdivision) break;
+      segmentCount = Math.min(maxSegments, segmentCount * 2);
+    }
+
+    return segmentCount;
   }
 
   private traceLinkArrow(ctx: CanvasRenderingContext2D, arrow: LinkArrow, spread = 0) {
@@ -2610,38 +2732,35 @@ class FalkorDBCanvas extends HTMLElement {
     const { selectedGlowColor, selectedGlowOpacity, selectedGlowSpread } = this.config.linkStyle;
     if (!isSelected || selectedGlowOpacity <= 0 || selectedGlowSpread <= 0) return;
 
-    const threeDArrowLength = arrow.arrowLen / LINK_SELECTED_SCALE * SELECTED_LINK_WIDTH_SCALE;
     const unitsToGraph = THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / globalScale;
-    const coneLength = threeDArrowLength * unitsToGraph;
-    const coneRadius = (threeDArrowLength * 0.25 + selectedGlowSpread) * unitsToGraph;
-    const baseX = arrow.tipX - arrow.nx * coneLength;
-    const baseY = arrow.tipY - arrow.ny * coneLength;
-    const normalX = -arrow.ny;
-    const normalY = arrow.nx;
+    const spread = selectedGlowSpread * unitsToGraph;
+    const outerRadius = (arrow.arrowHalfWidth + selectedGlowSpread) * unitsToGraph;
     const [red, green, blue] = selectedGlowColor;
-    const gradient = ctx.createLinearGradient(baseX, baseY, arrow.tipX, arrow.tipY);
-    const gradientSteps = 8;
-    for (let step = 0; step <= gradientSteps; step++) {
-      const falloff = step / gradientSteps;
-      const alpha = selectedGlowOpacity * (1 - falloff) ** 2;
-      gradient.addColorStop(falloff, `rgba(${red}, ${green}, ${blue}, ${alpha})`);
-    }
+    const steps = 16;
 
     ctx.save();
     this.clipLinkGlowAtUnselectedEndpoints(ctx, [
       { node: target, directionX: -arrow.nx, directionY: -arrow.ny },
-    ], coneRadius);
+    ], outerRadius);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     ctx.shadowColor = "rgba(0, 0, 0, 0)";
     ctx.shadowBlur = 0;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 0;
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
-    ctx.moveTo(arrow.tipX, arrow.tipY);
-    ctx.lineTo(baseX + normalX * coneRadius, baseY + normalY * coneRadius);
-    ctx.lineTo(baseX - normalX * coneRadius, baseY - normalY * coneRadius);
-    ctx.closePath();
-    ctx.fill();
+    let previousAlpha = 0;
+
+    for (let step = 0; step <= steps; step += 1) {
+      const progress = step / steps;
+      const targetAlpha = Math.min(1, selectedGlowOpacity * progress ** 2);
+      const layerAlpha = (targetAlpha - previousAlpha) / (1 - previousAlpha);
+      if (layerAlpha > 0) {
+        const radius = Math.max(spread * (1 - progress), 0.5 / globalScale);
+        ctx.lineWidth = radius * 2;
+        ctx.strokeStyle = `rgba(${red}, ${green}, ${blue}, ${layerAlpha})`;
+        this.traceLinkArrow(ctx, arrow);
+        ctx.stroke();
+      }
+      previousAlpha = targetAlpha;
+    }
     ctx.restore();
   }
 

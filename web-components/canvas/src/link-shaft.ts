@@ -359,48 +359,14 @@ export class LinkShaft extends THREE.Group {
     const arrowCurve = new TrimmedCurve(this.lastPath!, this.glowArrowStart, this.glowArrowEnd);
     const arrowLength = arrowCurve.getLength();
     const sampleCount = Math.max(
-      this.lastCurved ? 3 : 2,
-      Math.ceil(arrowLength / Math.max(this.glowSpread * 2, 1)) + 1,
+      this.lastCurved ? 15 : 9,
+      Math.ceil(arrowLength / Math.max(this.glowSpread * 1.5, 1)) + 1,
     );
-    const radialSegments = 12;
-    const frames = arrowCurve.computeFrenetFrames(sampleCount - 1, false);
-    const positions: number[] = [];
-    const falloffs: number[] = [];
-    const indices: number[] = [];
-    const center = new THREE.Vector3();
-    const radial = new THREE.Vector3();
-    const verticesPerRing = radialSegments + 1;
-
-    for (let ring = 0; ring < sampleCount; ring++) {
-      const progress = ring / (sampleCount - 1);
-      arrowCurve.getPointAt(progress, center);
-      const radius = (this.glowArrowRadius + this.glowSpread) * (1 - progress);
-      for (let segment = 0; segment <= radialSegments; segment++) {
-        const angle = (segment / radialSegments) * Math.PI * 2;
-        radial.copy(frames.normals[ring]).multiplyScalar(Math.cos(angle))
-          .addScaledVector(frames.binormals[ring], Math.sin(angle))
-          .multiplyScalar(radius)
-          .add(center);
-        positions.push(radial.x, radial.y, radial.z);
-        falloffs.push(progress);
-      }
-    }
-
-    for (let ring = 0; ring < sampleCount - 1; ring++) {
-      for (let segment = 0; segment < radialSegments; segment++) {
-        const start = ring * verticesPerRing + segment;
-        const nextRing = start + verticesPerRing;
-        indices.push(start, start + 1, nextRing, start + 1, nextRing + 1, nextRing);
-      }
-    }
-
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute("glowFalloff", new THREE.Float32BufferAttribute(falloffs, 1));
-    geometry.setIndex(indices);
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    return geometry;
+    const points = Array.from({ length: sampleCount }, (_, index) =>
+      arrowCurve.getPointAt(index / (sampleCount - 1)));
+    const innerRadii = points.map((_, index) =>
+      this.glowArrowRadius * (1 - index / (sampleCount - 1)));
+    return this.createRibbonGeometry([{ points, innerRadii }]);
   }
 
   private createRibbonGeometry(paths: Array<{ points: THREE.Vector3[]; innerRadii: number[] }>) {
@@ -409,6 +375,7 @@ export class LinkShaft extends THREE.Group {
     const sides: number[] = [];
     const radii: number[] = [];
     const falloffs: number[] = [];
+    const tipFalloffs: number[] = [];
     const indices: number[] = [];
     let vertexCount = 0;
 
@@ -431,6 +398,7 @@ export class LinkShaft extends THREE.Group {
           sides.push(side);
           radii.push(innerRadius + this.glowSpread * falloff);
           falloffs.push(falloff);
+          tipFalloffs.push(0);
           vertexCount++;
         }
       }
@@ -452,6 +420,7 @@ export class LinkShaft extends THREE.Group {
     geometry.setAttribute("ribbonSide", new THREE.Float32BufferAttribute(sides, 1));
     geometry.setAttribute("ribbonRadius", new THREE.Float32BufferAttribute(radii, 1));
     geometry.setAttribute("glowFalloff", new THREE.Float32BufferAttribute(falloffs, 1));
+    geometry.setAttribute("glowTipFalloff", new THREE.Float32BufferAttribute(tipFalloffs, 1));
     geometry.setIndex(indices);
     this.updateRibbonPositions(geometry, null);
     return geometry;
@@ -473,6 +442,7 @@ export class LinkShaft extends THREE.Group {
     ) return;
 
     this.updateRibbonPositions(this.glowShaft.geometry, camera);
+    this.updateRibbonPositions(this.glowArrow.geometry, camera);
     this.lastCameraMatrix.copy(camera.matrixWorld);
     this.lastObjectMatrix.copy(this.matrixWorld);
     this.hasGlowCamera = true;

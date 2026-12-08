@@ -307,6 +307,263 @@ describe("2D glow rendered pixels", () => {
     canvas.remove();
   });
 
+  it("rounds the source-side edge of the selected-link glow", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      isNodeSelected: node => node.id === 1,
+      linkStyle: {
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity: 0.72,
+        selectedGlowSpread: 6,
+      },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0000ff", data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 3, data: {} },
+      ],
+    });
+
+    const link = canvas.getGraphData().links[0];
+    link.source.x = 100;
+    link.source.y = 200;
+    link.target.x = 500;
+    link.target.y = 200;
+    const context = createPixelCanvas(800, 600).getContext("2d");
+    getLastInstance().callbacks.linkCanvasObject!(link, context, 1);
+
+    const sourceCapX = link.source.x + link.source.size + 3;
+    expect(magentaAlphaAt(context, sourceCapX - 2, link.source.y + 2)).toBeGreaterThan(0.01);
+    canvas.remove();
+  });
+
+  it("extends the selected-link glow around the arrow's tail edge", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      linkStyle: {
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity: 0.72,
+        selectedGlowSpread: 6,
+      },
+      twoD: { linkStyle: { arrowWidthRatio: 1.6 } },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#00ff00", size: 10, data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0000ff", size: 10, data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 3, arrowSize: 8, data: {} },
+      ],
+    });
+
+    const link = canvas.getGraphData().links[0];
+    link.source.x = 100;
+    link.source.y = 200;
+    link.target.x = 500;
+    link.target.y = 200;
+    const context = createPixelCanvas(800, 600).getContext("2d");
+    context.setTransform(GLOW_REFERENCE_ZOOM, 0, 0, GLOW_REFERENCE_ZOOM, 0, 0);
+    getLastInstance().callbacks.onZoom?.({ k: GLOW_REFERENCE_ZOOM, x: 0, y: 0 });
+    getLastInstance().callbacks.linkCanvasObject!(link, context, GLOW_REFERENCE_ZOOM);
+
+    const arrowTipT = 1 - (10 + 0.5 + 2) / 400;
+    const arrowTipU = 1 - arrowTipT;
+    const arrowTipX = arrowTipU ** 2 * 100
+      + 2 * arrowTipU * arrowTipT * 300
+      + arrowTipT ** 2 * 500;
+    const arrowLength = 16;
+    const arrowHalfWidth = arrowLength / 1.6 / 2;
+    const sampleX = (arrowTipX - arrowLength) * GLOW_REFERENCE_ZOOM;
+    const tailEdgeAlphas = Array.from({ length: 7 }, (_, offset) =>
+      magentaAlphaAt(context, sampleX, 286 + (arrowHalfWidth + offset) * GLOW_REFERENCE_ZOOM));
+
+    expect(tailEdgeAlphas[0]).toBeGreaterThan(0.6);
+    expect(tailEdgeAlphas.every((alpha, index) => index === 0 || alpha <= tailEdgeAlphas[index - 1])).toBe(true);
+    expect(tailEdgeAlphas[5]).toBeGreaterThan(0.005);
+    expect(tailEdgeAlphas[6]).toBe(0);
+    canvas.remove();
+  });
+
+  it("does not stroke the endpoint clipping shape at viewport edges", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      linkStyle: {
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity: 0.72,
+        selectedGlowSpread: 6,
+      },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0000ff", data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 3, data: {} },
+      ],
+    });
+
+    const link = canvas.getGraphData().links[0];
+    link.source.x = 100;
+    link.source.y = 200;
+    link.target.x = 500;
+    link.target.y = 200;
+    const context = createPixelCanvas(800, 600).getContext("2d");
+    getLastInstance().callbacks.linkCanvasObject!(link, context, 1);
+
+    expect(countMagentaPixels(context, 0, 190, 3, 20)).toBe(0);
+    expect(countMagentaPixels(context, 797, 190, 3, 20)).toBe(0);
+    canvas.remove();
+  });
+
+  it("uses the local tangent for a curved selected-link glow", () => {
+    const selectedGlowOpacity = 0.72;
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      threeD: { linkWidth: 1.5, linkWidthSelected: 1.5 },
+      linkStyle: {
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity,
+        selectedGlowSpread: 6,
+        widthSelected: 4,
+      },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0000ff", data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 3, curve2D: 0.8, data: {} },
+      ],
+    });
+
+    const link = canvas.getGraphData().links[0];
+    link.curve2D = 0.8;
+    link.source.x = 100;
+    link.source.y = 200;
+    link.target.x = 500;
+    link.target.y = 200;
+    const context = createPixelCanvas(800, 600).getContext("2d");
+    getLastInstance().callbacks.linkCanvasObject!(link, context, 1);
+
+    const tangentLength = Math.hypot(400, -256);
+    const normalX = 256 / tangentLength;
+    const normalY = 400 / tangentLength;
+    const centerX = 220;
+    const centerY = 65.6;
+    const innerRadius = 0.75 * glowReferencePixelsPerWorldUnit;
+    const spread = 6 * glowReferencePixelsPerWorldUnit;
+    const sampleOpacity = (spreadFraction: number) => magentaAlphaAt(
+      context,
+      centerX + normalX * (innerRadius + spread * spreadFraction),
+      centerY + normalY * (innerRadius + spread * spreadFraction),
+    );
+
+    const localTangentOpacity = sampleOpacity(0.25);
+    const endpointTangentOpacity = magentaAlphaAt(
+      context,
+      centerX,
+      centerY + innerRadius + spread * 0.25,
+    );
+    expect(localTangentOpacity).toBeGreaterThan(0.1);
+    expect(endpointTangentOpacity).toBeGreaterThan(localTangentOpacity);
+    canvas.remove();
+  });
+
+  it("keeps the glow continuous across a long, shallow curved link", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 1000,
+      height: 500,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      linkStyle: {
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity: 0.72,
+        selectedGlowSpread: 1,
+      },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0000ff", data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 3, curve2D: 0.01, data: {} },
+      ],
+    });
+
+    const link = canvas.getGraphData().links[0];
+    link.curve2D = 0.01;
+    link.source.x = 100;
+    link.source.y = 200;
+    link.target.x = 900;
+    link.target.y = 200;
+    const context = createPixelCanvas(1000, 500).getContext("2d");
+    getLastInstance().callbacks.linkCanvasObject!(link, context, 1);
+
+    expect(magentaAlphaAt(context, 470, 191)).toBeGreaterThan(0.01);
+    canvas.remove();
+  });
+
+  it("does not glow inside dashed gaps", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      linkStyle: {
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity: 0.72,
+        selectedGlowSpread: 6,
+      },
+      twoD: { linkLineDash: () => [10, 40] },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0000ff", data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 3, data: {} },
+      ],
+    });
+
+    const link = canvas.getGraphData().links[0];
+    link.source.x = 100;
+    link.source.y = 200;
+    link.target.x = 500;
+    link.target.y = 200;
+    const context = createPixelCanvas(800, 600).getContext("2d");
+    getLastInstance().callbacks.linkCanvasObject!(link, context, 1);
+
+    expect(magentaAlphaAt(context, 140, 207)).toBe(0);
+    expect(magentaAlphaAt(context, 116, 207)).toBeGreaterThan(0);
+    canvas.remove();
+  });
+
   it("matches the projected 3D selected-node halo edge at the reference view", () => {
     const canvas = createCanvas();
     const nodeSize = 9;
@@ -408,29 +665,9 @@ describe("2D glow rendered pixels", () => {
 
     const actualRadius = findMagentaRadius(context, 280, 286, 0, 1, 30);
     const actualOpacity = magentaAlphaAt(context, 280, 286 + opacitySampleDistance);
-    const arrowTipT = 1 - (9 + 0.5 + 2) / (2 * 200);
-    const arrowTipU = 1 - arrowTipT;
-    const arrowTipX = arrowTipU ** 2 * 100
-      + 2 * arrowTipU * arrowTipT * 300
-      + arrowTipT ** 2 * 500;
-    const threeDArrowLength = 8 * 1.5;
-    const arrowConeLength = threeDArrowLength * glowReferencePixelsPerWorldUnit;
-    const arrowBaseScreenX = (
-      arrowTipX - arrowConeLength / GLOW_REFERENCE_ZOOM
-    ) * GLOW_REFERENCE_ZOOM;
-    const arrowBaseX = Math.round(arrowBaseScreenX);
-    const expectedArrowRadius = (threeDArrowLength * 0.25 + selectedGlowSpread)
-      * glowReferencePixelsPerWorldUnit - 0.5;
-    const actualArrowRadius = findMagentaRadius(context, arrowBaseX, 286, 0, 1, 30);
-    const actualArrowOpacity = magentaAlphaAt(context, arrowBaseX, 286 + 8);
-    const arrowProgress = Math.max(0, (arrowBaseX - arrowBaseScreenX) / arrowConeLength);
-    const expectedArrowOpacity = selectedGlowOpacity * (1 - arrowProgress) ** 2;
     expect(actualRadius).toBeGreaterThanOrEqual(expectedRadius - 1);
     expect(actualRadius).toBeLessThanOrEqual(expectedRadius + 1);
     expect(Math.abs(actualOpacity - expectedOpacity)).toBeLessThanOrEqual(0.03);
-    expect(actualArrowRadius).toBeGreaterThanOrEqual(expectedArrowRadius - 1);
-    expect(actualArrowRadius).toBeLessThanOrEqual(expectedArrowRadius + 1);
-    expect(Math.abs(actualArrowOpacity - expectedArrowOpacity)).toBeLessThanOrEqual(0.03);
     canvas.remove();
   });
 });
@@ -1919,15 +2156,15 @@ describe("link rendering", () => {
     const selectedCtx = createCtxSpy();
     const selectedEffects = observeDrawEffects(selectedCtx);
     instance.callbacks.linkCanvasObject!(link, selectedCtx, 1);
-    expect(selectedCtx.createLinearGradient).toHaveBeenCalledTimes(2);
+    expect(selectedCtx.createLinearGradient).toHaveBeenCalled();
     expect(selectedEffects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
     expect(selectedEffects.fills.filter(effect => effect.shadowColor === "rgba(59, 130, 246, 0.8)")).toHaveLength(0);
-    expect(selectedCtx.stroke.mock.calls.length).toBe(unselectedCtx.stroke.mock.calls.length + 1);
+    expect(selectedCtx.stroke.mock.calls.length).toBeGreaterThan(unselectedCtx.stroke.mock.calls.length);
     expect(selectedEffects.lineCaps).toContain("round");
     expect(selectedCtx.lineCap).toBe("butt");
   });
 
-  it("uses projected gradients for the dashed shaft and tapered arrow halo", () => {
+  it("preserves dashed link styling and canvas state across the selected glow", () => {
     const selectedGlowOpacity = 0.72;
     const selectedGlowSpread = 6;
     const canvas = createCanvas();
@@ -1974,7 +2211,7 @@ describe("link rendering", () => {
     instance.callbacks.linkCanvasObject!(link, ctx, 1.43);
 
     const shadowedArrow = effects.fills.filter(effect => effect.shadowColor === "rgba(4, 5, 6, 0.72)");
-    expect(ctx.createLinearGradient).toHaveBeenCalledTimes(2);
+    expect(ctx.createLinearGradient.mock.results.length).toBeGreaterThan(0);
     expect(effects.strokes[0].lineDash).toEqual([4, 2]);
     expect(shadowedArrow).toHaveLength(0);
     expect(ctx.globalAlpha).toBe(0.37);
@@ -2029,7 +2266,7 @@ describe("link rendering", () => {
     canvas.remove();
   });
 
-  it("maps selected link opacity to its shaft and tapered arrow gradients", () => {
+  it("maps selected link opacity to the shaft and arrow glow profiles", () => {
     const selectedGlowOpacity = 0.72;
     const spread = 6;
     const canvas = createCanvas();
@@ -2060,15 +2297,19 @@ describe("link rendering", () => {
 
     const ctx = createCtxSpy();
     const effects = observeDrawEffects(ctx);
+    const strokeStyles = trackStrokeStyles(ctx);
     instance.callbacks.linkCanvasObject!(link, ctx, 1);
 
-    expect(ctx.createLinearGradient).toHaveBeenCalledTimes(2);
+    expect(ctx.createLinearGradient.mock.results.length).toBeGreaterThan(0);
     const shaftGradient = ctx.createLinearGradient.mock.results[0].value;
-    const arrowGradient = ctx.createLinearGradient.mock.results[1].value;
     expect(shaftGradient.addColorStop.mock.calls[0][1]).toContain("59, 130, 246, 0");
     expect(shaftGradient.addColorStop.mock.calls[8][1]).toBe("rgba(59, 130, 246, 0.72)");
-    expect(arrowGradient.addColorStop.mock.calls[0][1]).toBe("rgba(59, 130, 246, 0.72)");
-    expect(arrowGradient.addColorStop.mock.calls.at(-1)?.[1]).toBe("rgba(59, 130, 246, 0)");
+    const arrowLayerAlphas = strokeStyles
+      .filter(style => typeof style === "string" && style.startsWith("rgba(59, 130, 246,"))
+      .map(style => Number(style.match(/, ([\d.]+)\)$/)?.[1] ?? 0));
+    const combinedArrowOpacity = 1 - arrowLayerAlphas.reduce((remaining, alpha) => remaining * (1 - alpha), 1);
+    expect(arrowLayerAlphas.length).toBeGreaterThan(0);
+    expect(combinedArrowOpacity).toBeCloseTo(selectedGlowOpacity, 4);
     expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
     expect(effects.fills.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
     canvas.remove();
