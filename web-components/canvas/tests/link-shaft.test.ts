@@ -95,6 +95,72 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
+  it("rounds the exposed ends of a solid selected-link shaft", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 0, 0);
+
+    const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const geometry = shaftGlow.geometry;
+    const positions = geometry.getAttribute("position");
+    const centers = geometry.getAttribute("ribbonCenter");
+    const sides = geometry.getAttribute("ribbonSide");
+    const falloffs = geometry.getAttribute("glowFalloff");
+    const points = Array.from({ length: positions.count }, (_, index) => ({
+      x: positions.getX(index),
+      y: positions.getY(index),
+      centerX: centers.getX(index),
+      side: sides.getX(index),
+      falloff: falloffs.getX(index),
+    }));
+    const startCap = points.filter(point => point.falloff === 1 && point.x < 7 - 1e-5);
+    const endCap = points.filter(point => point.falloff === 1 && point.x > 193 + 1e-5);
+
+    expect(startCap.length).toBe(11);
+    expect(endCap.length).toBe(11);
+    for (const point of startCap) expect((point.x - 7) ** 2 + point.y ** 2).toBeCloseTo(49, 3);
+    for (const point of endCap) expect((point.x - 193) ** 2 + point.y ** 2).toBeCloseTo(49, 3);
+    expect(points.some(point => point.centerX === 0 && point.side === 0)).toBe(true);
+    expect(points.some(point => point.centerX === 200 && point.side === 0)).toBe(true);
+    expect(connectedComponentCount(geometry)).toBe(1);
+    shaft.dispose();
+  });
+
+  it("rounds each dashed glow end without bridging the gap", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 0, 0, 0, 0, [20, 0, 0, 40, 0, 0, 45, 0, 0, 65, 0, 0]);
+
+    const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const geometry = shaftGlow.geometry;
+    const positions = geometry.getAttribute("position");
+    const falloffs = geometry.getAttribute("glowFalloff");
+    const points = Array.from({ length: positions.count }, (_, index) => ({
+      x: positions.getX(index),
+      y: positions.getY(index),
+      falloff: falloffs.getX(index),
+    }));
+    const assertCap = (baseX: number, endpointX: number) => {
+      const cap = points.filter(point => point.falloff === 1
+        && (endpointX < baseX
+          ? point.x >= endpointX - 1e-5 && point.x < baseX - 1e-5
+          : point.x > baseX + 1e-5 && point.x <= endpointX + 1e-5));
+      expect(cap.length).toBe(11);
+      for (const point of cap) expect((point.x - baseX) ** 2 + point.y ** 2).toBeCloseTo(49, 3);
+      expect(cap.some(point => Math.abs(point.x - endpointX) < 1e-5 && Math.abs(point.y) < 1e-5)).toBe(true);
+    };
+
+    assertCap(27, 20);
+    assertCap(33, 40);
+    assertCap(52, 45);
+    assertCap(58, 65);
+    expect(points.every(point =>
+      (point.x >= 20 - 1e-5 && point.x <= 40 + 1e-5)
+      || (point.x >= 45 - 1e-5 && point.x <= 65 + 1e-5))).toBe(true);
+    expect(connectedComponentCount(geometry)).toBe(2);
+    shaft.dispose();
+  });
+
   it("keeps curved link glow vertices finite and on the curved path", () => {
     const curve = new THREE.QuadraticBezierCurve3(start, new THREE.Vector3(100, 150, 30), end);
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
@@ -278,18 +344,26 @@ describe("3D edge shaft", () => {
     const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
     const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
     const shaftCenters = shaftGlow.geometry.getAttribute("ribbonCenter");
+    const shaftSides = shaftGlow.geometry.getAttribute("ribbonSide");
     const arrowCenters = arrowGlow.geometry.getAttribute("ribbonCenter");
     const shaftRadii = shaftGlow.geometry.getAttribute("ribbonRadius");
     const arrowRadii = arrowGlow.geometry.getAttribute("ribbonRadius");
     expect(shaftCenters).toBeDefined();
+    expect(shaftSides).toBeDefined();
     expect(arrowCenters).toBeDefined();
     expect(shaftRadii).toBeDefined();
     expect(arrowRadii).toBeDefined();
-    if (!shaftCenters || !arrowCenters || !shaftRadii || !arrowRadii) {
+    if (!shaftCenters || !shaftSides || !arrowCenters || !shaftRadii || !arrowRadii) {
       shaft.dispose();
       return;
     }
-    const lastShaftVertex = shaftCenters.count - 3;
+    let lastShaftVertex = -1;
+    for (let index = 0; index < shaftCenters.count; index++) {
+      if (shaftSides.getX(index) === 0
+        && (lastShaftVertex === -1 || shaftCenters.getX(index) > shaftCenters.getX(lastShaftVertex))) {
+        lastShaftVertex = index;
+      }
+    }
     const shaftEnd = new THREE.Vector3().fromBufferAttribute(shaftCenters, lastShaftVertex);
     const arrowStart = new THREE.Vector3().fromBufferAttribute(arrowCenters, 0);
 

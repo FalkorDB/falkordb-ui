@@ -333,6 +333,8 @@ export class LinkShaft extends THREE.Group {
     return this.createRibbonGeometry([{
       points,
       innerRadii: points.map(() => this.width / 2),
+      capStart: true,
+      capEnd: this.lastArrowLength === 0,
     }]);
   }
 
@@ -352,6 +354,8 @@ export class LinkShaft extends THREE.Group {
     return this.createRibbonGeometry(paths.map(points => ({
       points,
       innerRadii: points.map(() => this.width / 2),
+      capStart: true,
+      capEnd: true,
     })));
   }
 
@@ -369,7 +373,12 @@ export class LinkShaft extends THREE.Group {
     return this.createRibbonGeometry([{ points, innerRadii }]);
   }
 
-  private createRibbonGeometry(paths: Array<{ points: THREE.Vector3[]; innerRadii: number[] }>) {
+  private createRibbonGeometry(paths: Array<{
+    points: THREE.Vector3[];
+    innerRadii: number[];
+    capStart?: boolean;
+    capEnd?: boolean;
+  }>) {
     const centers: number[] = [];
     const tangents: number[] = [];
     const sides: number[] = [];
@@ -379,9 +388,69 @@ export class LinkShaft extends THREE.Group {
     const indices: number[] = [];
     let vertexCount = 0;
 
-    for (const path of paths) {
-      if (path.points.length < 2) continue;
+    const preparedPaths = paths.flatMap(path => {
+      if (path.points.length < 2) return [];
+      const distances = [0];
+      for (let pointIndex = 1; pointIndex < path.points.length; pointIndex++) {
+        distances.push(distances[pointIndex - 1] + path.points[pointIndex].distanceTo(path.points[pointIndex - 1]));
+      }
+      const totalLength = distances[distances.length - 1];
+      if (totalLength < 1e-10) return [];
+
+      const requestedStartCap = path.capStart ? path.innerRadii[0] + this.glowSpread : 0;
+      const requestedEndCap = path.capEnd ? path.innerRadii[path.innerRadii.length - 1] + this.glowSpread : 0;
+      const capScale = requestedStartCap + requestedEndCap > totalLength
+        ? totalLength / (requestedStartCap + requestedEndCap)
+        : 1;
+      const startCapLength = requestedStartCap * capScale;
+      const endCapLength = requestedEndCap * capScale;
+      const startDistance = startCapLength;
+      const endDistance = totalLength - endCapLength;
+      const pointAtDistance = (distance: number) => {
+        for (let index = 1; index < distances.length; index++) {
+          if (distance > distances[index]) continue;
+          const segmentLength = distances[index] - distances[index - 1];
+          const amount = segmentLength === 0 ? 0 : (distance - distances[index - 1]) / segmentLength;
+          return {
+            point: path.points[index - 1].clone().lerp(path.points[index], amount),
+            innerRadius: THREE.MathUtils.lerp(path.innerRadii[index - 1], path.innerRadii[index], amount),
+          };
+        }
+        return {
+          point: path.points[path.points.length - 1].clone(),
+          innerRadius: path.innerRadii[path.innerRadii.length - 1],
+        };
+      };
+      const preparedPoints = [pointAtDistance(startDistance)];
+      for (let index = 1; index < path.points.length - 1; index++) {
+        if (distances[index] > startDistance + 1e-8 && distances[index] < endDistance - 1e-8) {
+          preparedPoints.push({ point: path.points[index], innerRadius: path.innerRadii[index] });
+        }
+      }
+      const endPoint = pointAtDistance(endDistance);
+      if (preparedPoints[preparedPoints.length - 1].point.distanceToSquared(endPoint.point) > 1e-16) {
+        preparedPoints.push(endPoint);
+      }
+
+      return [{
+        points: preparedPoints.map(item => item.point),
+        innerRadii: preparedPoints.map(item => item.innerRadius),
+        startCap: path.capStart && startCapLength > 1e-10
+          ? { tip: path.points[0], radius: requestedStartCap }
+          : null,
+        endCap: path.capEnd && endCapLength > 1e-10
+          ? { tip: path.points[path.points.length - 1], radius: requestedEndCap }
+          : null,
+      }];
+    });
+
+    for (const path of preparedPaths) {
+      if (path.points.length < 1) continue;
       const firstVertex = vertexCount;
+      const pathTangents: THREE.Vector3[] = [];
+      const fallbackTangent = path.points[path.points.length - 1].clone().sub(path.points[0]);
+      if (fallbackTangent.lengthSq() < 1e-10) fallbackTangent.set(1, 0, 0);
+      fallbackTangent.normalize();
       for (let pointIndex = 0; pointIndex < path.points.length; pointIndex++) {
         const point = path.points[pointIndex];
         const previous = path.points[Math.max(0, pointIndex - 1)];
@@ -389,8 +458,9 @@ export class LinkShaft extends THREE.Group {
         const tangent = next.clone().sub(previous);
         if (tangent.lengthSq() < 1e-10) tangent.subVectors(next, point);
         if (tangent.lengthSq() < 1e-10) tangent.subVectors(point, previous);
-        if (tangent.lengthSq() < 1e-10) tangent.set(1, 0, 0);
+        if (tangent.lengthSq() < 1e-10) tangent.copy(fallbackTangent);
         tangent.normalize();
+        pathTangents.push(tangent.clone());
         const innerRadius = path.innerRadii[pointIndex];
         for (const [side, falloff] of [[-1, 1], [0, 0], [1, 1]]) {
           centers.push(point.x, point.y, point.z);
@@ -411,6 +481,41 @@ export class LinkShaft extends THREE.Group {
           indices.push(previous, previous + 1, next, previous + 1, next + 1, next);
         }
       }
+
+      const addCap = (
+        cap: { tip: THREE.Vector3; radius: number },
+        endpointIndex: number,
+        tangent: THREE.Vector3,
+      ) => {
+        const basePoint = path.points[endpointIndex];
+        const centerVertex = firstVertex + endpointIndex * 3 + 1;
+        const arcVertices = [firstVertex + endpointIndex * 3];
+        const capAxis = cap.tip.clone().sub(basePoint);
+        const actualCapLength = capAxis.length();
+        if (actualCapLength < 1e-10) return;
+        capAxis.normalize();
+
+        for (let step = 1; step < 12; step++) {
+          const angle = -Math.PI / 2 + Math.PI * step / 12;
+          const sideOffset = Math.sin(angle);
+          const center = basePoint.clone().addScaledVector(capAxis, actualCapLength * Math.cos(angle));
+          centers.push(center.x, center.y, center.z);
+          tangents.push(tangent.x, tangent.y, tangent.z);
+          sides.push(Math.sign(sideOffset));
+          radii.push(cap.radius * Math.abs(sideOffset));
+          falloffs.push(1);
+          tipFalloffs.push(0);
+          arcVertices.push(vertexCount++);
+        }
+        arcVertices.push(firstVertex + endpointIndex * 3 + 2);
+
+        for (let index = 0; index < 12; index++) {
+          indices.push(centerVertex, arcVertices[index], arcVertices[index + 1]);
+        }
+      };
+
+      if (path.startCap) addCap(path.startCap, 0, pathTangents[0]);
+      if (path.endCap) addCap(path.endCap, path.points.length - 1, pathTangents[path.points.length - 1]);
     }
 
     const geometry = new THREE.BufferGeometry();
