@@ -91,10 +91,10 @@ describe("3D edge shaft", () => {
   it("caps projected shaft and arrow spread across perspective depths", () => {
     const referenceDepth = 600 / (2 * Math.tan(Math.PI / 6) * glowReferencePixelsPerWorldUnit);
     const cases = [
-      { depth: 10_000, response: 0.65 },
+      { depth: 10_000, response: 0.9 },
       { depth: referenceDepth, response: 1 },
       { depth: 500, response: (referenceDepth / 500) ** 0.15 },
-      { depth: 25, response: 1.35 },
+      { depth: 10, response: 1.5 },
     ];
 
     for (const { depth, response } of cases) {
@@ -173,7 +173,7 @@ describe("3D edge shaft", () => {
 
     for (const { zoom, response } of [
       { zoom: 1, response: (1 / glowReferencePixelsPerWorldUnit) ** 0.15 },
-      { zoom: 100, response: 1.35 },
+      { zoom: 100, response: 1.5 },
     ]) {
       camera.zoom = zoom;
       camera.updateProjectionMatrix();

@@ -370,8 +370,8 @@ describe("2D glow rendered pixels", () => {
     const innerRadiusInPixels = selectedLinkWidth / 2
       * canvasUtils.THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT;
     const zoomResponse = (zoom: number) => Math.min(
-      1.35,
-      Math.max(0.65, (zoom / GLOW_REFERENCE_ZOOM) ** 0.25),
+      1.5,
+      Math.max(0.9, (zoom / GLOW_REFERENCE_ZOOM) ** 0.25),
     );
     const expectedShaftWidth = (zoom: number) => 2 * (
       innerRadiusInPixels + spreadInPixels * zoomResponse(zoom)

@@ -1,10 +1,6 @@
 import * as THREE from "three";
-import {
-  getSelectedLinkGlowZoomResponse,
-  SELECTED_LINK_GLOW_3D_ZOOM_EXPONENT,
-  THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT,
-} from "./canvas-utils.js";
 import { createLinkGlowMaterial } from "./glow-material.js";
+import { getThreeDGlowSpreadWorldUnits } from "./three-d-glow-utils.js";
 
 type RibbonCapGroup = {
   totalLength: number;
@@ -644,26 +640,6 @@ export class LinkShaft extends THREE.Group {
     this.hasGlowCamera = true;
   }
 
-  private getPixelsPerWorldUnit(camera: THREE.Camera, worldPoint: THREE.Vector3, viewportHeight: number) {
-    const projectionScale = Math.abs(camera.projectionMatrix.elements[5]);
-    if (camera instanceof THREE.PerspectiveCamera) {
-      this.viewPoint.subVectors(worldPoint, this.cameraPosition);
-      const viewDepth = Math.max(this.viewPoint.dot(this.cameraDirection), camera.near);
-      return viewportHeight * projectionScale / (2 * viewDepth);
-    }
-    if (camera instanceof THREE.OrthographicCamera) return viewportHeight * projectionScale / 2;
-    throw new TypeError("Selected-link glow requires a perspective or orthographic camera.");
-  }
-
-  private getGlowSpreadWorldUnits(camera: THREE.Camera, worldPoint: THREE.Vector3, viewportHeight: number) {
-    const pixelsPerWorldUnit = this.getPixelsPerWorldUnit(camera, worldPoint, viewportHeight);
-    const response = getSelectedLinkGlowZoomResponse(
-      pixelsPerWorldUnit / THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT,
-      SELECTED_LINK_GLOW_3D_ZOOM_EXPONENT,
-    );
-    return this.glowSpread * THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT * response / pixelsPerWorldUnit;
-  }
-
   private updateRibbonPositions(
     geometry: THREE.BufferGeometry,
     camera: THREE.Camera | null,
@@ -705,7 +681,9 @@ export class LinkShaft extends THREE.Group {
           this.centerWorld.copy(capGroup.startTip);
           if (camera) this.centerWorld.applyMatrix4(this.matrixWorld);
           const spread = camera
-            ? this.getGlowSpreadWorldUnits(camera, this.centerWorld, viewportHeight)
+            ? getThreeDGlowSpreadWorldUnits(
+              this.glowSpread, camera, this.centerWorld, viewportHeight, this.viewPoint,
+            )
             : this.glowSpread;
           capGroup.startRadius = innerRadii.getX(capGroup.startIndex) + spread;
         }
@@ -713,7 +691,9 @@ export class LinkShaft extends THREE.Group {
           this.centerWorld.copy(capGroup.endTip);
           if (camera) this.centerWorld.applyMatrix4(this.matrixWorld);
           const spread = camera
-            ? this.getGlowSpreadWorldUnits(camera, this.centerWorld, viewportHeight)
+            ? getThreeDGlowSpreadWorldUnits(
+              this.glowSpread, camera, this.centerWorld, viewportHeight, this.viewPoint,
+            )
             : this.glowSpread;
           capGroup.endRadius = innerRadii.getX(capGroup.endIndex) + spread;
         }
@@ -771,7 +751,9 @@ export class LinkShaft extends THREE.Group {
       }
       this.facingSide.normalize();
       const spread = camera
-        ? this.getGlowSpreadWorldUnits(camera, this.centerWorld, viewportHeight)
+        ? getThreeDGlowSpreadWorldUnits(
+          this.glowSpread, camera, this.centerWorld, viewportHeight, this.viewPoint,
+        )
         : this.glowSpread;
       const innerRadius = innerRadii.getX(index);
       const capRadialFactor = capRadialFactors.getX(index);

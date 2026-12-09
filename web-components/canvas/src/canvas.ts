@@ -37,9 +37,9 @@ import {
   LINK_DISTANCE,
   LINK_FONT_SIZE,
   LINK_WIDTH,
-  getSelectedLinkGlowZoomResponse,
+  getSelectedGlowZoomResponse,
   SELECTED_LINK_GLOW_REFERENCE_ZOOM,
-  SELECTED_LINK_GLOW_2D_ZOOM_EXPONENT,
+  SELECTED_GLOW_2D_ZOOM_EXPONENT,
   SELECTED_LINK_WIDTH_SCALE,
   THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT,
   NODE_SIZE,
@@ -57,9 +57,9 @@ const PADDING = 2;
 
 function getTwoDSelectedLinkGlowSpread(spread: number, globalScale: number) {
   const unitsToGraph = THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / globalScale;
-  const zoomResponse = getSelectedLinkGlowZoomResponse(
+  const zoomResponse = getSelectedGlowZoomResponse(
     globalScale / SELECTED_LINK_GLOW_REFERENCE_ZOOM,
-    SELECTED_LINK_GLOW_2D_ZOOM_EXPONENT,
+    SELECTED_GLOW_2D_ZOOM_EXPONENT,
   );
   return spread * unitsToGraph * zoomResponse;
 }
