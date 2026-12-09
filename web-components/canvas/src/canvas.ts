@@ -45,6 +45,7 @@ import {
   NODE_SIZE,
   normalizeCaptionsKeys,
   getSelectedNodeOutlineRadius,
+  getNodeOutlineRadius,
   wrapTextForCircularNode,
   wrapVisibleLinks,
 } from "./canvas-utils.js";
@@ -2250,11 +2251,16 @@ class FalkorDBCanvas extends HTMLElement {
       opacity: number,
       spread: number,
       geometryOpacity = opacity,
+      screenSpaceSpread = true,
+      nodeRelativeSpread = false,
     ) => {
       if (spread <= 0 || opacity <= 0) return;
+      const outlineRadius = nodeRelativeSpread
+        ? getSelectedNodeOutlineRadius(node.size, spread, geometryOpacity)
+        : getNodeOutlineRadius(node.size, spread, geometryOpacity);
       const outerRadius = radius
-        + (getSelectedNodeOutlineRadius(node.size, spread, geometryOpacity) - node.size)
-        * THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / this.cullingZoom;
+        + (outlineRadius - node.size)
+        * (screenSpaceSpread ? THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / this.cullingZoom : 1);
       const gradient = ctx.createRadialGradient(nodeX, nodeY, radius, nodeX, nodeY, outerRadius);
       const gradientSteps = 8;
       const [red, green, blue] = color;
@@ -2272,7 +2278,14 @@ class FalkorDBCanvas extends HTMLElement {
     };
 
     if (isSelected && !expansionGlowActive && selectedGlowSpread > 0 && selectedGlowOpacity > 0) {
-      drawRadialGlow(selectedGlowColor, selectedGlowOpacity, selectedGlowSpread);
+      drawRadialGlow(
+        selectedGlowColor,
+        selectedGlowOpacity,
+        selectedGlowSpread,
+        selectedGlowOpacity,
+        false,
+        true,
+      );
     }
 
     // Draw glow after expand/collapse state change

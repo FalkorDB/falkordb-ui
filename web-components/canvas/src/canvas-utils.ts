@@ -76,10 +76,22 @@ export function getSelectedNodeOutlineRadius(
   selectedGlowSpread: number,
   selectedGlowOpacity: number,
 ): number {
-  if (selectedGlowSpread <= 0 || selectedGlowOpacity <= 0) {
+  return getNodeOutlineRadius(
+    nodeSize,
+    selectedGlowSpread * nodeSize / NODE_SIZE,
+    selectedGlowOpacity,
+  );
+}
+
+export function getNodeOutlineRadius(
+  nodeSize: number,
+  glowSpread: number,
+  glowOpacity: number,
+): number {
+  if (glowSpread <= 0 || glowOpacity <= 0) {
     return nodeSize * SELECTED_BORDER_SCALE;
   }
-  return (nodeSize * 1.2 + selectedGlowSpread * 1.25) * 1.1;
+  return (nodeSize * 1.2 + glowSpread * 1.25) * 1.1;
 }
 
 type NodePair = [number, number];

@@ -270,6 +270,45 @@ describe("2D glow rendered pixels", () => {
     canvas.remove();
   });
 
+  it("scales the 2D selected-node halo with node size across zoom", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isNodeSelected: () => true,
+      nodeStyle: {
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity: 0.72,
+        selectedGlowSpread: 12,
+      },
+    });
+    canvas.setData({
+      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} }],
+      links: [],
+    });
+
+    const node = canvas.getGraphData().nodes[0];
+    const instance = getLastInstance();
+    const measureNormalizedHaloRadius = (zoom: number, nodeSize: number) => {
+      node.size = nodeSize;
+      node.x = 200 / zoom;
+      node.y = 200 / zoom;
+      instance.callbacks.onZoom?.({ k: zoom, x: 0, y: 0 });
+      const context = createPixelCanvas(800, 600).getContext("2d");
+      context.setTransform(zoom, 0, 0, zoom, 0, 0);
+      instance.callbacks.nodeCanvasObject!(node, context);
+      return findMagentaRadius(context, 200, 200, 1, 0, 250) / (zoom * nodeSize);
+    };
+
+    const reference = measureNormalizedHaloRadius(1.43, 9);
+    for (const [zoom, nodeSize] of [[0.25, 9], [4, 9], [1.43, 18]]) {
+      const actual = measureNormalizedHaloRadius(zoom, nodeSize);
+      expect(Math.abs(actual - reference)).toBeLessThanOrEqual(0.25);
+    }
+    canvas.remove();
+  });
+
   it("renders selected-link glow along the shaft and arrow without lighting endpoint nodes", () => {
     const canvas = createCanvas();
     canvas.setConfig({
@@ -846,11 +885,12 @@ describe("2D glow rendered pixels", () => {
     });
 
     const node = canvas.getGraphData().nodes[0];
-    node.x = 200 / GLOW_REFERENCE_ZOOM;
-    node.y = 200 / GLOW_REFERENCE_ZOOM;
+    const nodeReferenceZoom = glowReferencePixelsPerWorldUnit;
+    node.x = 200 / nodeReferenceZoom;
+    node.y = 200 / nodeReferenceZoom;
     const context = createPixelCanvas(800, 600).getContext("2d");
-    context.setTransform(GLOW_REFERENCE_ZOOM, 0, 0, GLOW_REFERENCE_ZOOM, 0, 0);
-    getLastInstance().callbacks.onZoom?.({ k: GLOW_REFERENCE_ZOOM, x: 0, y: 0 });
+    context.setTransform(nodeReferenceZoom, 0, 0, nodeReferenceZoom, 0, 0);
+    getLastInstance().callbacks.onZoom?.({ k: nodeReferenceZoom, x: 0, y: 0 });
     getLastInstance().callbacks.nodeCanvasObject!(node, context);
 
     const actualRadius = findMagentaRadius(context, 200, 200, 1, 0, 70);
@@ -1486,9 +1526,8 @@ describe("node rendering", () => {
     const effects = observeDrawEffects(ctx);
     instance.callbacks.nodeCanvasObject!(node, ctx);
 
-    const scale = Reflect.get(canvasUtils, "THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT") / 1.43;
     const expectedOuterRadius = 9.5
-      + (Reflect.get(canvasUtils, "getSelectedNodeOutlineRadius")(9, 12, 0.6) - 9) * scale;
+      + (Reflect.get(canvasUtils, "getSelectedNodeOutlineRadius")(9, 12, 0.6) - 9);
     expect(ctx.createRadialGradient).toHaveBeenCalledWith(0, 0, 9.5, 0, 0, expectedOuterRadius);
     expect(effects.strokes.filter(effect => effect.shadowBlur > 0)).toHaveLength(0);
     const gradient = ctx.createRadialGradient.mock.results[0].value;
@@ -1518,7 +1557,7 @@ describe("node rendering", () => {
     const effects = observeDrawEffects(ctx);
     instance.callbacks.nodeCanvasObject!(node, ctx);
 
-    const outerRadius = Reflect.get(canvasUtils, "getSelectedNodeOutlineRadius")(20, 12 * 0.8, 0.9);
+    const outerRadius = Reflect.get(canvasUtils, "getNodeOutlineRadius")(20, 12 * 0.8, 0.9);
     const expectedOuterRadius = 20.25
       + (outerRadius - 20) * Reflect.get(canvasUtils, "THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT");
     expect(ctx.createRadialGradient).toHaveBeenCalledWith(0, 0, 20.25, 0, 0, expectedOuterRadius);

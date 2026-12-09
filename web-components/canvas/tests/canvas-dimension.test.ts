@@ -1295,7 +1295,7 @@ describe("3D scene objects", () => {
     expect(selected.material).toBeInstanceOf(MeshBasicMaterial);
     expect(selected.scale.x).toBeCloseTo(21);
     expect(selectedGlow).toBeDefined();
-    expect(selectedGlow!.scale.x).toBeCloseTo(42.9);
+    expect(selectedGlow!.scale.x).toBeCloseTo(63.0667, 3);
     expect((selectedGlow!.material as ShaderMaterial).uniforms.borderOpacity.value).toBe(0);
     expect((selectedGlow!.material as ShaderMaterial).uniforms.glowOpacity.value).toBeCloseTo(0.8);
     expect((selectedGlow!.material as ShaderMaterial).uniforms.bodyFacingThreshold.value).toBeCloseTo(0.885);
@@ -1304,7 +1304,7 @@ describe("3D scene objects", () => {
       .toHaveLength(2);
   });
 
-  it("scales the selected 3D node halo within bounded zoom response", async () => {
+  it("scales the selected 3D node halo with node size across camera zoom", async () => {
     const canvas = await canvasIn3D();
     const node = canvas.getGraphData().nodes[0];
     node.size = 10;
@@ -1316,64 +1316,53 @@ describe("3D scene objects", () => {
     const { body, selectedGlow } = nodeObject(canvas, node.id);
     expect(selectedGlow).toBeDefined();
     if (!selectedGlow) return;
-    const renderer = {
-      getSize: (target: Vector2) => target.set(800, 600),
-    } as WebGLRenderer;
-    const scene = new Scene();
-    const referencePixelsPerWorldUnit = 1.566;
-    const measureProjectedSpread = (camera: PerspectiveCamera | OrthographicCamera) => {
+    const measureHaloToNodeRatio = (
+      parts: Parts,
+      camera: PerspectiveCamera | OrthographicCamera,
+    ) => {
       camera.updateMatrixWorld(true);
-      selectedGlow.onBeforeRender(
-        renderer,
-        scene,
-        camera,
-        selectedGlow.geometry,
-        selectedGlow.material,
-        selectedGlow.parent!,
-      );
-      const spreadInWorldUnits = (selectedGlow.scale.x / 1.1 - node.size * 1.2) / 1.25;
       const pixelsPerWorldUnit = camera instanceof PerspectiveCamera
         ? 600 * Math.abs(camera.projectionMatrix.elements[5]) / (2 * camera.position.distanceTo(new Vector3()))
         : 600 * Math.abs(camera.projectionMatrix.elements[5]) / 2;
-      return spreadInWorldUnits * pixelsPerWorldUnit;
+      const haloRadiusPixels = parts.selectedGlow!.scale.x * pixelsPerWorldUnit;
+      const bodyRadiusPixels = parts.body.scale.x * pixelsPerWorldUnit;
+      return haloRadiusPixels / bodyRadiusPixels;
     };
 
     const perspective = new PerspectiveCamera(60, 800 / 600, 0.1, 100_000);
-    const referenceDepth = 600 * Math.abs(perspective.projectionMatrix.elements[5]) /
-      (2 * referencePixelsPerWorldUnit);
-    const perspectiveCases = [
-      { depth: 10_000, expectedResponse: 0.9 },
-      { depth: referenceDepth, expectedResponse: 1 },
-      { depth: 10, expectedResponse: 1.5 },
-    ];
-    for (const { depth, expectedResponse } of perspectiveCases) {
+    const perspectiveRatios = [];
+    for (const depth of [10_000, 1_000, 100]) {
       perspective.position.set(0, 0, depth);
       perspective.lookAt(0, 0, 0);
       perspective.updateMatrixWorld(true);
-      expect(measureProjectedSpread(perspective)).toBeCloseTo(
-        10 * referencePixelsPerWorldUnit * expectedResponse,
-        1,
-      );
+      perspectiveRatios.push(measureHaloToNodeRatio({ body, selectedGlow }, perspective));
     }
+    expect(perspectiveRatios[0]).toBeCloseTo(perspectiveRatios[1], 3);
+    expect(perspectiveRatios[1]).toBeCloseTo(perspectiveRatios[2], 3);
 
     const orthographic = new OrthographicCamera(-400, 400, 300, -300, 0.1, 10_000);
     orthographic.position.set(0, 0, 1_000);
     orthographic.lookAt(0, 0, 0);
-    for (const { zoom, expectedResponse } of [
-      { zoom: 0.01, expectedResponse: 0.9 },
-      { zoom: 1.566, expectedResponse: 1 },
-      { zoom: 100, expectedResponse: 1.5 },
-    ]) {
+    const orthographicRatios = [];
+    for (const zoom of [0.01, 1, 100]) {
       orthographic.zoom = zoom;
       orthographic.updateProjectionMatrix();
       orthographic.updateMatrixWorld(true);
-      expect(measureProjectedSpread(orthographic)).toBeCloseTo(
-        10 * referencePixelsPerWorldUnit * expectedResponse,
-        1,
-      );
+      orthographicRatios.push(measureHaloToNodeRatio({ body, selectedGlow }, orthographic));
     }
+    expect(orthographicRatios[0]).toBeCloseTo(orthographicRatios[1], 3);
+    expect(orthographicRatios[1]).toBeCloseTo(orthographicRatios[2], 3);
 
     expect(body.scale.x).toBe(10);
+    node.size = 20;
+    const largerNodeParts = nodeObject(canvas, node.id);
+    perspective.position.set(0, 0, 1_000);
+    perspective.lookAt(0, 0, 0);
+    perspective.updateMatrixWorld(true);
+    expect(measureHaloToNodeRatio(largerNodeParts, perspective)).toBeCloseTo(
+      perspectiveRatios[1],
+      3,
+    );
   });
 
   it("uses a quadratic halo falloff and a separate border core for selected nodes", async () => {
@@ -1724,7 +1713,7 @@ describe("3D scene objects", () => {
     const node = canvas.getGraphData().nodes[0];
     const camera = last3D().cameraObject;
     const halfWidth = camera.position.z * Math.tan(camera.fov * Math.PI / 360) * camera.aspect;
-    Object.assign(node, { x: halfWidth + 100, y: 0, z: 0 });
+    Object.assign(node, { x: halfWidth + 20, y: 0, z: 0 });
 
     const root = nodeObject(canvas, 1).body.parent as Group;
     root.position.set(node.x!, 0, node.z ?? 0);

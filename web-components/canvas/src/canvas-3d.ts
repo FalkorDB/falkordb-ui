@@ -23,7 +23,6 @@ import {
   getSelectedNodeOutlineRadius,
   wrapVisibleLinks,
 } from "./canvas-utils.js";
-import { getThreeDGlowSpreadWorldUnits } from "./three-d-glow-utils.js";
 import { DEFAULT_LEVEL_DISTANCE, computeRadialPositions, computeTreePositions } from "./layouts.js";
 import { NodeInstances } from "./node-instances.js";
 import { LinkShaft } from "./link-shaft.js";
@@ -219,12 +218,6 @@ export class Graph3D {
 
   private readonly bounds = new THREE.Sphere();
 
-  private readonly nodeGlowWorldPosition = new THREE.Vector3();
-
-  private readonly nodeGlowViewPoint = new THREE.Vector3();
-
-  private readonly rendererSize = new THREE.Vector2();
-
   private instances: NodeInstances;
 
   private layoutWorker: ForceLayoutClient;
@@ -328,21 +321,9 @@ export class Graph3D {
   private syncNode(node: Node3D, parts: NodeParts) {
     const shapeRadius = node.shape === "square" ? Math.sqrt(3) : 1;
     const { selectedGlowSpread, selectedGlowOpacity, expansionGlow } = this.host.config.nodeStyle;
-    let cullingGlowSpread = selectedGlowSpread;
-    const viewportHeight = this.graph.height();
-    if (viewportHeight > 0) {
-      this.nodeGlowWorldPosition.set(node.x ?? 0, node.y ?? 0, node.z ?? 0);
-      cullingGlowSpread = getThreeDGlowSpreadWorldUnits(
-        selectedGlowSpread,
-        this.graph.camera(),
-        this.nodeGlowWorldPosition,
-        viewportHeight,
-        this.nodeGlowViewPoint,
-      );
-    }
     const selectedNodeRadius = getSelectedNodeOutlineRadius(
       node.size,
-      cullingGlowSpread,
+      selectedGlowSpread,
       selectedGlowOpacity,
     );
     const expansionTime = node.expand?.[1];
@@ -1680,9 +1661,6 @@ export class Graph3D {
       1,
     );
     if (!glow.parent) parts.group.add(glow);
-    glow.onBeforeRender = (renderer, _scene, camera) => {
-      this.updateSelectedNodeGlowForCamera(node, parts, renderer, camera);
-    };
 
     const [red, green, blue] = nodeStyle.selectedGlowColor;
     const material = glow.material;
@@ -1695,28 +1673,6 @@ export class Graph3D {
     material.uniforms.squareShape.value = node.shape === "square" ? 1 : 0;
     this.setSelectedNodeGlowRadius(node, glow, nodeStyle.selectedGlowSpread);
     glow.visible = true;
-  }
-
-  private updateSelectedNodeGlowForCamera(
-    node: GraphNode,
-    parts: NodeParts,
-    renderer: THREE.WebGLRenderer,
-    camera: THREE.Camera,
-  ) {
-    const glow = parts.selectedGlow;
-    if (!glow) return;
-    renderer.getSize(this.rendererSize);
-    if (this.rendererSize.y <= 0) return;
-    camera.updateWorldMatrix(true, false);
-    parts.group.getWorldPosition(this.nodeGlowWorldPosition);
-    const spread = getThreeDGlowSpreadWorldUnits(
-      this.host.config.nodeStyle.selectedGlowSpread,
-      camera,
-      this.nodeGlowWorldPosition,
-      this.rendererSize.y,
-      this.nodeGlowViewPoint,
-    );
-    this.setSelectedNodeGlowRadius(node, glow, spread);
   }
 
   private setSelectedNodeGlowRadius(node: GraphNode, glow: THREE.Mesh, spread: number) {
