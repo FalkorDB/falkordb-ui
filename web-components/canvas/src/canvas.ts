@@ -37,6 +37,9 @@ import {
   LINK_DISTANCE,
   LINK_FONT_SIZE,
   LINK_WIDTH,
+  getSelectedLinkGlowZoomResponse,
+  SELECTED_LINK_GLOW_REFERENCE_ZOOM,
+  SELECTED_LINK_GLOW_2D_ZOOM_EXPONENT,
   SELECTED_LINK_WIDTH_SCALE,
   THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT,
   NODE_SIZE,
@@ -51,6 +54,15 @@ import { PointerHitFallback, type Bounds } from "./pointer-hit-fallback.js";
 import type { Graph3D } from "./canvas-3d.js";
 
 const PADDING = 2;
+
+function getTwoDSelectedLinkGlowSpread(spread: number, globalScale: number) {
+  const unitsToGraph = THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / globalScale;
+  const zoomResponse = getSelectedLinkGlowZoomResponse(
+    globalScale / SELECTED_LINK_GLOW_REFERENCE_ZOOM,
+    SELECTED_LINK_GLOW_2D_ZOOM_EXPONENT,
+  );
+  return spread * unitsToGraph * zoomResponse;
+}
 
 function cloneCameraState(state: CameraState): CameraState {
   return {
@@ -2440,7 +2452,7 @@ class FalkorDBCanvas extends HTMLElement {
       ?? Math.max(link.width ?? LINK_WIDTH, threeDConfig.linkWidth) * SELECTED_LINK_WIDTH_SCALE;
     const unitsToGraph = THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / globalScale;
     const innerRadius = threeDLinkWidth / 2 * unitsToGraph;
-    const spread = selectedGlowSpread * unitsToGraph;
+    const spread = getTwoDSelectedLinkGlowSpread(selectedGlowSpread, globalScale);
     const outerRadius = innerRadius + spread;
     const segmentCount = this.getLinkGlowSegmentCount(path, outerRadius * 0.25);
 
@@ -2692,17 +2704,21 @@ class FalkorDBCanvas extends HTMLElement {
       toCanvasSpace(0, ctx.canvas.height),
     ];
 
-    ctx.beginPath();
-    ctx.moveTo(corners[0].x, corners[0].y);
-    for (let index = 1; index < corners.length; index++) {
-      ctx.lineTo(corners[index].x, corners[index].y);
-    }
-    ctx.closePath();
+    const traceCanvasBounds = () => {
+      ctx.beginPath();
+      ctx.moveTo(corners[0].x, corners[0].y);
+      for (let index = 1; index < corners.length; index++) {
+        ctx.lineTo(corners[index].x, corners[index].y);
+      }
+      ctx.closePath();
+    };
 
+    let hasEndpointClip = false;
     for (const { node, directionX, directionY } of uniqueEndpoints) {
       if (this.config.isNodeSelected?.(node) || node.x === undefined || node.y === undefined) continue;
       const directionLength = Math.hypot(directionX, directionY);
       if (directionLength === 0) continue;
+      traceCanvasBounds();
       const nodeSize = node.size ?? NODE_SIZE;
       const borderWidth = this.config.nodeStyle.strokeWidthUnselected;
       const nodeRadius = (node.shape === "square" ? nodeSize * Math.SQRT2 : nodeSize)
@@ -2720,8 +2736,13 @@ class FalkorDBCanvas extends HTMLElement {
       ctx.lineTo(node.x + Math.cos(startAngle) * radius, node.y + Math.sin(startAngle) * radius);
       ctx.arc(node.x, node.y, radius, startAngle, endAngle);
       ctx.closePath();
+      ctx.clip("evenodd");
+      hasEndpointClip = true;
     }
-    ctx.clip("evenodd");
+    if (!hasEndpointClip) {
+      traceCanvasBounds();
+      ctx.clip();
+    }
   }
 
   private strokeSelectedLinkArrowGlow(
@@ -2735,8 +2756,8 @@ class FalkorDBCanvas extends HTMLElement {
     if (!isSelected || selectedGlowOpacity <= 0 || selectedGlowSpread <= 0) return;
 
     const unitsToGraph = THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / globalScale;
-    const spread = selectedGlowSpread * unitsToGraph;
-    const outerRadius = (arrow.arrowHalfWidth + selectedGlowSpread) * unitsToGraph;
+    const spread = getTwoDSelectedLinkGlowSpread(selectedGlowSpread, globalScale);
+    const outerRadius = arrow.arrowHalfWidth * unitsToGraph + spread;
     const [red, green, blue] = selectedGlowColor;
     const steps = 16;
 

@@ -307,6 +307,98 @@ describe("2D glow rendered pixels", () => {
     canvas.remove();
   });
 
+  it("softens the 2D selected-link shaft and arrow glow response to zoom", () => {
+    const selectedGlowSpread = 6;
+    const selectedLinkWidth = 1.5;
+    const measureGlowWidths = (zoom: number) => {
+      const canvas = createCanvas();
+      canvas.setConfig({
+        width: 800,
+        height: 600,
+        largeGraph: { enabled: false },
+        isLinkSelected: () => true,
+        linkStyle: {
+          selectedGlowColor: [255, 0, 255],
+          selectedGlowOpacity: 0.72,
+          selectedGlowSpread,
+        },
+        threeD: { linkWidth: selectedLinkWidth, linkWidthSelected: selectedLinkWidth },
+      });
+      canvas.setData({
+        nodes: [
+          { id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} },
+          { id: 2, labels: ["B"], visible: true, color: "#0000ff", data: {} },
+        ],
+        links: [
+          { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 1, data: {} },
+        ],
+      });
+
+      const link = canvas.getGraphData().links[0];
+      link.source.x = -500;
+      link.source.y = 0;
+      link.target.x = 500;
+      link.target.y = 0;
+      const context = createCtxSpy();
+      const strokes: Array<{ style: string | CanvasGradient | CanvasPattern; width: number }> = [];
+      context.stroke.mockImplementation(() => {
+        strokes.push({ style: context.strokeStyle, width: context.lineWidth });
+      });
+      getLastInstance().callbacks.onZoom?.({ k: zoom, x: 0, y: 0 });
+      getLastInstance().callbacks.linkCanvasObject!(link, context, zoom);
+
+      const shaftWidth = strokes.find(stroke => typeof stroke.style !== "string")?.width;
+      const arrowWidths = strokes
+        .filter(stroke => typeof stroke.style === "string" && stroke.style.startsWith("rgba(255, 0, 255,"))
+        .map(stroke => stroke.width);
+      canvas.remove();
+      if (shaftWidth === undefined || arrowWidths.length === 0) {
+        throw new Error("Expected selected shaft and arrow glow strokes.");
+      }
+      return {
+        shaft: shaftWidth * zoom,
+        arrow: Math.max(...arrowWidths) * zoom,
+      };
+    };
+
+    const extremeLowZoom = measureGlowWidths(0.01);
+    const lowZoom = measureGlowWidths(0.5);
+    const referenceZoom = measureGlowWidths(GLOW_REFERENCE_ZOOM);
+    const highZoom = measureGlowWidths(2.86);
+    const extremeHighZoom = measureGlowWidths(100);
+    const spreadInPixels = selectedGlowSpread * canvasUtils.THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT;
+    const innerRadiusInPixels = selectedLinkWidth / 2
+      * canvasUtils.THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT;
+    const zoomResponse = (zoom: number) => Math.min(
+      1.35,
+      Math.max(0.65, (zoom / GLOW_REFERENCE_ZOOM) ** 0.25),
+    );
+    const expectedShaftWidth = (zoom: number) => 2 * (
+      innerRadiusInPixels + spreadInPixels * zoomResponse(zoom)
+    );
+    const expectedArrowWidth = (zoom: number) =>
+      2 * spreadInPixels * zoomResponse(zoom) * 15 / 16;
+
+    expect(extremeLowZoom.shaft).toBeCloseTo(expectedShaftWidth(0.01), 4);
+    expect(lowZoom.shaft).toBeCloseTo(expectedShaftWidth(0.5), 4);
+    expect(referenceZoom.shaft).toBeCloseTo(expectedShaftWidth(GLOW_REFERENCE_ZOOM), 4);
+    expect(highZoom.shaft).toBeCloseTo(expectedShaftWidth(2.86), 4);
+    expect(extremeHighZoom.shaft).toBeCloseTo(expectedShaftWidth(100), 4);
+    expect(extremeLowZoom.arrow).toBeCloseTo(expectedArrowWidth(0.01), 4);
+    expect(lowZoom.arrow).toBeCloseTo(expectedArrowWidth(0.5), 4);
+    expect(referenceZoom.arrow).toBeCloseTo(expectedArrowWidth(GLOW_REFERENCE_ZOOM), 4);
+    expect(highZoom.arrow).toBeCloseTo(expectedArrowWidth(2.86), 4);
+    expect(extremeHighZoom.arrow).toBeCloseTo(expectedArrowWidth(100), 4);
+    expect(extremeLowZoom.shaft).toBeLessThan(referenceZoom.shaft);
+    expect(lowZoom.shaft).toBeLessThan(referenceZoom.shaft);
+    expect(highZoom.shaft).toBeGreaterThan(referenceZoom.shaft);
+    expect(extremeHighZoom.shaft).toBeGreaterThan(referenceZoom.shaft);
+    expect(extremeLowZoom.arrow).toBeLessThan(referenceZoom.arrow);
+    expect(lowZoom.arrow).toBeLessThan(referenceZoom.arrow);
+    expect(highZoom.arrow).toBeGreaterThan(referenceZoom.arrow);
+    expect(extremeHighZoom.arrow).toBeGreaterThan(referenceZoom.arrow);
+  });
+
   it("rounds the source-side edge of the selected-link glow", () => {
     const canvas = createCanvas();
     canvas.setConfig({
@@ -470,7 +562,9 @@ describe("2D glow rendered pixels", () => {
     getLastInstance().callbacks.onZoom?.({ k: zoom, x: 0, y: 0 });
     getLastInstance().callbacks.linkCanvasObject!(link, context, zoom);
 
-    const glowRadius = (0.75 + selectedGlowSpread) * glowReferencePixelsPerWorldUnit / zoom;
+    const zoomResponse = (zoom / GLOW_REFERENCE_ZOOM) ** 0.25;
+    const glowRadius = (0.75 + selectedGlowSpread * zoomResponse)
+      * canvasUtils.THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / zoom;
     const clipRadius = 40 + 2 * glowRadius;
     const sampleRadius = clipRadius * 0.3;
     const sampleAngle = 0.45;
@@ -479,9 +573,51 @@ describe("2D glow rendered pixels", () => {
 
     getLastInstance().callbacks.nodeCanvasObject!(link.source, context);
     getLastInstance().callbacks.nodeCanvasObject!(link.target, context);
-    expect(magentaAlphaAt(context, sampleX, sampleY)).toBeGreaterThan(0.1);
+    expect(magentaAlphaAt(context, sampleX, sampleY)).toBeGreaterThan(0.05);
     expect(countMagentaPixels(context, 49, 199, 3, 3)).toBe(0);
     expect(countMagentaPixels(context, 449, 199, 3, 3)).toBe(0);
+    canvas.remove();
+  });
+
+  it("keeps overlapping low-zoom endpoint clips from restoring glow outside the link corridor", () => {
+    const zoom = 0.05;
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      nodeStyle: { strokeWidthUnselected: 0 },
+      linkStyle: {
+        edgeGap: 0,
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity: 0.8,
+        selectedGlowSpread: 8,
+      },
+      threeD: { linkWidth: 1.5, linkWidthSelected: 1.5 },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#00ff00", size: 40, data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0000ff", size: 40, data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 1, arrowSize: 0, data: {} },
+      ],
+    });
+
+    const link = canvas.getGraphData().links[0];
+    link.source.x = 1000;
+    link.source.y = 4000;
+    link.target.x = 1200;
+    link.target.y = 4000;
+    const context = createPixelCanvas(800, 600).getContext("2d");
+    context.setTransform(zoom, 0, 0, zoom, 0, 0);
+    getLastInstance().callbacks.onZoom?.({ k: zoom, x: 0, y: 0 });
+    getLastInstance().callbacks.linkCanvasObject!(link, context, zoom);
+
+    expect(magentaAlphaAt(context, link.source.x * zoom, (link.source.y + 120) * zoom)).toBe(0);
+    expect(countMagentaPixels(context, 53, 198, 5, 5)).toBeGreaterThan(0);
     canvas.remove();
   });
 

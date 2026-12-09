@@ -53,11 +53,23 @@ export const LINK_WIDTH = 1;
 export const SELECTED_LINK_WIDTH_SCALE = 1.5;
 /** CSS pixels per 3D world unit in the default reference view used for glow parity. */
 export const THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT = 1.566;
+export const SELECTED_LINK_GLOW_MIN_RESPONSE = 0.65;
+export const SELECTED_LINK_GLOW_MAX_RESPONSE = 1.35;
+export const SELECTED_LINK_GLOW_REFERENCE_ZOOM = 1.43;
+export const SELECTED_LINK_GLOW_2D_ZOOM_EXPONENT = 0.25;
+export const SELECTED_LINK_GLOW_3D_ZOOM_EXPONENT = 0.15;
 /** Default link label font size (world units — scales with zoom) */
 export const LINK_FONT_SIZE = 6;
 /** Default link arrowhead length (world units — scales with zoom) */
 export const ARROW_SIZE = 8;
 const DEFAULT_LINK_CURVE_MULTIPLIER = 0.4;
+
+export function getSelectedLinkGlowZoomResponse(zoomRatio: number, exponent: number): number {
+  return Math.min(
+    SELECTED_LINK_GLOW_MAX_RESPONSE,
+    Math.max(SELECTED_LINK_GLOW_MIN_RESPONSE, zoomRatio ** exponent),
+  );
+}
 
 export function getSelectedNodeOutlineRadius(
   nodeSize: number,
