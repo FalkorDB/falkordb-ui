@@ -1488,14 +1488,16 @@ class FalkorDBCanvas extends HTMLElement {
     const enabled = this.config.largeGraph?.enabled ?? false;
     const totalNodes = this.data.nodes.length;
     const totalLinks = this.data.links.length;
-    let visibleNodes = totalNodes;
-    let visibleLinks = totalLinks;
+    let visibleNodes = this.data.nodes.filter(node => node.visible !== false).length;
+    let visibleLinks = this.data.links.filter(link => link.visible !== false).length;
     if (enabled && this.cullingBounds) {
       visibleNodes = this.data.nodes.filter(n =>
-        this.isNodeInRenderBounds(n) ||
-        (this.cullingContext !== null && this.isOutsideCaptionInCullingBounds(n, this.cullingContext)),
+        n.visible !== false && (
+          this.isNodeInRenderBounds(n) ||
+          (this.cullingContext !== null && this.isOutsideCaptionInCullingBounds(n, this.cullingContext))
+        ),
       ).length;
-      visibleLinks = this.data.links.filter(l => this.isLinkInCullingBounds(l)).length;
+      visibleLinks = this.data.links.filter(l => l.visible !== false && this.isLinkInCullingBounds(l)).length;
     }
     return {
       enabled,

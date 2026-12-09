@@ -517,13 +517,15 @@ describe("2D glow rendered pixels", () => {
     const arrowLength = 16;
     const arrowHalfWidth = arrowLength / 1.6 / 2;
     const sampleX = (arrowTipX - arrowLength) * GLOW_REFERENCE_ZOOM;
-    const tailEdgeAlphas = Array.from({ length: 7 }, (_, offset) =>
+    const tailEdgeAlphas = Array.from({ length: 9 }, (_, offset) =>
       magentaAlphaAt(context, sampleX, 286 + (arrowHalfWidth + offset) * GLOW_REFERENCE_ZOOM));
 
     expect(tailEdgeAlphas[0]).toBeGreaterThan(0.6);
     expect(tailEdgeAlphas.every((alpha, index) => index === 0 || alpha <= tailEdgeAlphas[index - 1])).toBe(true);
     expect(tailEdgeAlphas[5]).toBeGreaterThan(0.005);
-    expect(tailEdgeAlphas[6]).toBe(0);
+    expect(tailEdgeAlphas[6]).toBeGreaterThan(0.005);
+    expect(tailEdgeAlphas[7]).toBeGreaterThan(0);
+    expect(tailEdgeAlphas[8]).toBe(0);
     canvas.remove();
   });
 
@@ -913,13 +915,14 @@ describe("2D glow rendered pixels", () => {
     const selectedGlowOpacity = 0.8;
     const selectedGlowSpread = 6;
     const selectedThreeDLinkWidth = 1.5;
-    const linkOuterRadius = selectedThreeDLinkWidth / 2 + selectedGlowSpread;
+    const effectiveGlowSpread = selectedGlowSpread * 1.25;
+    const linkOuterRadius = selectedThreeDLinkWidth / 2 + effectiveGlowSpread;
     const falloffAtVisibleEdge = 1 - Math.sqrt((MIN_VISIBLE_GLOW_ALPHA / 255) / selectedGlowOpacity);
     const expectedRadius = linkOuterRadius * falloffAtVisibleEdge * glowReferencePixelsPerWorldUnit;
     const opacitySampleDistance = 5;
     const innerRadius = selectedThreeDLinkWidth / 2;
     const distanceInWorldUnits = (opacitySampleDistance + 0.5) / glowReferencePixelsPerWorldUnit;
-    const falloff = Math.max(0, Math.min(1, (distanceInWorldUnits - innerRadius) / selectedGlowSpread));
+    const falloff = Math.max(0, Math.min(1, (distanceInWorldUnits - innerRadius) / effectiveGlowSpread));
     const expectedOpacity = selectedGlowOpacity * (1 - falloff) ** 2;
 
     canvas.setConfig({

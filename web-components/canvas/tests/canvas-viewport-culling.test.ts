@@ -1060,6 +1060,32 @@ describe("getCullingStats", () => {
     expect(stats.totalNodes).toBe(3);
   });
 
+  it.each([false, true])("excludes hidden nodes and links from visible counts when culling is %s", enabled => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled, viewportPadding: 0 },
+    });
+    canvas.setData(SIMPLE_DATA);
+
+    const instance = getLastInstance();
+    setupInstanceDimensions(instance);
+    const data = canvas.getGraphData();
+    for (const [index, node] of data.nodes.entries()) {
+      Object.assign(node, { x: index * 10, y: 0, size: 6 });
+    }
+    data.nodes[2].visible = false;
+    data.links[2].visible = false;
+    triggerZoom({ k: 1, x: 0, y: 0 });
+
+    const stats = canvas.twoD.getCullingStats();
+    expect(stats.visibleNodes).toBe(2);
+    expect(stats.visibleLinks).toBe(2);
+    expect(stats.totalNodes).toBe(3);
+    expect(stats.totalLinks).toBe(3);
+  });
+
   it("counts nodes whose outside captions remain visible after their bodies are culled", () => {
     const canvas = createCanvas();
     canvas.setConfig({

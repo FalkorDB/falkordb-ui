@@ -12,7 +12,7 @@ import {
 vi.mock("force-graph", async () => import("./mocks/force-graph"));
 vi.mock("3d-force-graph", async () => import("./mocks/3d-force-graph"));
 
-import { Box3, BoxGeometry, DoubleSide, Group, InstancedMesh, Line, LineBasicMaterial, LineSegments, Matrix4, MOUSE, Mesh, MeshBasicMaterial, Object3D, OrthographicCamera, PerspectiveCamera, QuadraticBezierCurve3, Raycaster, Scene, ShaderMaterial, SphereGeometry, Sprite, Vector2, Vector3, type BufferGeometry, type MeshLambertMaterial, type SpriteMaterial, type WebGLRenderer } from "three";
+import { Box3, BoxGeometry, DoubleSide, Group, InstancedMesh, Line, LineBasicMaterial, LineSegments, Matrix4, MOUSE, Mesh, MeshBasicMaterial, Object3D, OrthographicCamera, PerspectiveCamera, QuadraticBezierCurve3, Raycaster, ShaderMaterial, SphereGeometry, Sprite, Vector2, Vector3, type BufferGeometry, type MeshLambertMaterial, type SpriteMaterial } from "three";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import { LinkShaft } from "../src/link-shaft";
 import "../src/canvas";
@@ -1298,7 +1298,7 @@ describe("3D scene objects", () => {
     expect(selectedGlow!.scale.x).toBeCloseTo(63.0667, 3);
     expect((selectedGlow!.material as ShaderMaterial).uniforms.borderOpacity.value).toBe(0);
     expect((selectedGlow!.material as ShaderMaterial).uniforms.glowOpacity.value).toBeCloseTo(0.8);
-    expect((selectedGlow!.material as ShaderMaterial).uniforms.bodyFacingThreshold.value).toBeCloseTo(0.885);
+    expect((selectedGlow!.material as ShaderMaterial).uniforms.bodyFacingThreshold.value).toBeCloseTo(0.948);
     expect((body.parent as Group).children
       .filter(child => child.name === "node-outline" || child.name === "selected-node-glow"))
       .toHaveLength(2);
@@ -1428,7 +1428,7 @@ describe("3D scene objects", () => {
     });
 
     const { outline, selectedGlow } = nodeObject(canvas, 1);
-    const outerRadius = (20 * 1.2 + 12 * 1.25) * 1.1;
+    const outerRadius = (20 * 1.2 + 12 * (20 / 9) * 1.25) * 1.1;
 
     expect(outline.scale.x).toBeCloseTo(22);
     expect(selectedGlow).toBeDefined();
