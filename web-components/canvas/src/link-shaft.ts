@@ -1,5 +1,23 @@
 import * as THREE from "three";
+import {
+  getSelectedLinkGlowZoomResponse,
+  SELECTED_LINK_GLOW_3D_ZOOM_EXPONENT,
+  THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT,
+} from "./canvas-utils.js";
 import { createLinkGlowMaterial } from "./glow-material.js";
+
+type RibbonCapGroup = {
+  totalLength: number;
+  startIndex: number | null;
+  endIndex: number | null;
+  startTip: THREE.Vector3 | null;
+  startAxis: THREE.Vector3 | null;
+  endTip: THREE.Vector3 | null;
+  endAxis: THREE.Vector3 | null;
+  startRadius: number;
+  endRadius: number;
+  scale: number;
+};
 
 class TrimmedCurve extends THREE.Curve<THREE.Vector3> {
   constructor(private readonly curve: THREE.Curve<THREE.Vector3>, private readonly start: number, private readonly end: number) {
@@ -28,7 +46,11 @@ export class LinkShaft extends THREE.Group {
 
   private readonly centerWorld = new THREE.Vector3();
 
+  private readonly viewPoint = new THREE.Vector3();
+
   private readonly tangentWorld = new THREE.Vector3();
+
+  private readonly capAxisWorld = new THREE.Vector3();
 
   private readonly viewDirection = new THREE.Vector3();
 
@@ -42,9 +64,15 @@ export class LinkShaft extends THREE.Group {
 
   private readonly lastCameraMatrix = new THREE.Matrix4();
 
+  private readonly lastProjectionMatrix = new THREE.Matrix4();
+
   private readonly lastObjectMatrix = new THREE.Matrix4();
 
+  private readonly rendererSize = new THREE.Vector2();
+
   private hasGlowCamera = false;
+
+  private lastViewportHeight = 0;
 
   private glowShaft: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null;
 
@@ -267,7 +295,7 @@ export class LinkShaft extends THREE.Group {
     mesh.name = name;
     mesh.renderOrder = -1;
     mesh.visible = false;
-    mesh.onBeforeRender = (_renderer, _scene, camera) => this.updateGlowForCamera(camera);
+    mesh.onBeforeRender = (renderer, _scene, camera) => this.updateGlowForCamera(renderer, camera);
     return mesh;
   }
 
@@ -383,9 +411,15 @@ export class LinkShaft extends THREE.Group {
     const tangents: number[] = [];
     const sides: number[] = [];
     const radii: number[] = [];
+    const innerRadii: number[] = [];
+    const capGroupsByVertex: number[] = [];
+    const capEnds: number[] = [];
+    const capFractions: number[] = [];
+    const capRadialFactors: number[] = [];
     const falloffs: number[] = [];
     const tipFalloffs: number[] = [];
     const indices: number[] = [];
+    const capGroups: RibbonCapGroup[] = [];
     let vertexCount = 0;
 
     const preparedPaths = paths.flatMap(path => {
@@ -435,6 +469,7 @@ export class LinkShaft extends THREE.Group {
       return [{
         points: preparedPoints.map(item => item.point),
         innerRadii: preparedPoints.map(item => item.innerRadius),
+        totalLength,
         startCap: path.capStart && startCapLength > 1e-10
           ? { tip: path.points[0], radius: requestedStartCap }
           : null,
@@ -447,6 +482,7 @@ export class LinkShaft extends THREE.Group {
     for (const path of preparedPaths) {
       if (path.points.length < 1) continue;
       const firstVertex = vertexCount;
+      const capGroupIndex = path.startCap || path.endCap ? capGroups.length : -1;
       const pathTangents: THREE.Vector3[] = [];
       const fallbackTangent = path.points[path.points.length - 1].clone().sub(path.points[0]);
       if (fallbackTangent.lengthSq() < 1e-10) fallbackTangent.set(1, 0, 0);
@@ -461,12 +497,48 @@ export class LinkShaft extends THREE.Group {
         if (tangent.lengthSq() < 1e-10) tangent.copy(fallbackTangent);
         tangent.normalize();
         pathTangents.push(tangent.clone());
+      }
+
+      if (capGroupIndex >= 0) {
+        const startAxis = path.startCap
+          ? path.startCap.tip.clone().sub(path.points[0]).normalize()
+          : null;
+        const endAxis = path.endCap
+          ? path.endCap.tip.clone().sub(path.points[path.points.length - 1]).normalize()
+          : null;
+        capGroups.push({
+          totalLength: path.totalLength,
+          startIndex: path.startCap ? firstVertex : null,
+          endIndex: path.endCap ? firstVertex + (path.points.length - 1) * 3 : null,
+          startTip: path.startCap?.tip.clone() ?? null,
+          startAxis,
+          endTip: path.endCap?.tip.clone() ?? null,
+          endAxis,
+          startRadius: 0,
+          endRadius: 0,
+          scale: 1,
+        });
+      }
+
+      for (let pointIndex = 0; pointIndex < path.points.length; pointIndex++) {
+        const point = path.points[pointIndex];
+        const tangent = pathTangents[pointIndex];
         const innerRadius = path.innerRadii[pointIndex];
+        const capEnd = pointIndex === 0 && path.startCap
+          ? -1
+          : pointIndex === path.points.length - 1 && path.endCap
+            ? 1
+            : 0;
         for (const [side, falloff] of [[-1, 1], [0, 0], [1, 1]]) {
           centers.push(point.x, point.y, point.z);
           tangents.push(tangent.x, tangent.y, tangent.z);
           sides.push(side);
           radii.push(innerRadius + this.glowSpread * falloff);
+          innerRadii.push(innerRadius);
+          capGroupsByVertex.push(capEnd === 0 ? -1 : capGroupIndex);
+          capEnds.push(capEnd);
+          capFractions.push(capEnd === 0 ? 0 : 1);
+          capRadialFactors.push(0);
           falloffs.push(falloff);
           tipFalloffs.push(0);
           vertexCount++;
@@ -486,6 +558,7 @@ export class LinkShaft extends THREE.Group {
         cap: { tip: THREE.Vector3; radius: number },
         endpointIndex: number,
         tangent: THREE.Vector3,
+        capEnd: -1 | 1,
       ) => {
         const basePoint = path.points[endpointIndex];
         const centerVertex = firstVertex + endpointIndex * 3 + 1;
@@ -503,6 +576,11 @@ export class LinkShaft extends THREE.Group {
           tangents.push(tangent.x, tangent.y, tangent.z);
           sides.push(Math.sign(sideOffset));
           radii.push(cap.radius * Math.abs(sideOffset));
+          innerRadii.push(path.innerRadii[endpointIndex]);
+          capGroupsByVertex.push(capGroupIndex);
+          capEnds.push(capEnd);
+          capFractions.push(1 - Math.cos(angle));
+          capRadialFactors.push(Math.abs(sideOffset));
           falloffs.push(1);
           tipFalloffs.push(0);
           arcVertices.push(vertexCount++);
@@ -514,8 +592,8 @@ export class LinkShaft extends THREE.Group {
         }
       };
 
-      if (path.startCap) addCap(path.startCap, 0, pathTangents[0]);
-      if (path.endCap) addCap(path.endCap, path.points.length - 1, pathTangents[path.points.length - 1]);
+      if (path.startCap) addCap(path.startCap, 0, pathTangents[0], -1);
+      if (path.endCap) addCap(path.endCap, path.points.length - 1, pathTangents[path.points.length - 1], 1);
     }
 
     const geometry = new THREE.BufferGeometry();
@@ -524,9 +602,15 @@ export class LinkShaft extends THREE.Group {
     geometry.setAttribute("ribbonTangent", new THREE.Float32BufferAttribute(tangents, 3));
     geometry.setAttribute("ribbonSide", new THREE.Float32BufferAttribute(sides, 1));
     geometry.setAttribute("ribbonRadius", new THREE.Float32BufferAttribute(radii, 1));
+    geometry.setAttribute("ribbonInnerRadius", new THREE.Float32BufferAttribute(innerRadii, 1));
+    geometry.setAttribute("ribbonCapGroup", new THREE.Float32BufferAttribute(capGroupsByVertex, 1));
+    geometry.setAttribute("ribbonCapEnd", new THREE.Float32BufferAttribute(capEnds, 1));
+    geometry.setAttribute("ribbonCapFraction", new THREE.Float32BufferAttribute(capFractions, 1));
+    geometry.setAttribute("ribbonCapRadialFactor", new THREE.Float32BufferAttribute(capRadialFactors, 1));
     geometry.setAttribute("glowFalloff", new THREE.Float32BufferAttribute(falloffs, 1));
     geometry.setAttribute("glowTipFalloff", new THREE.Float32BufferAttribute(tipFalloffs, 1));
     geometry.setIndex(indices);
+    geometry.userData.ribbonCapGroups = capGroups;
     this.updateRibbonPositions(geometry, null);
     return geometry;
   }
@@ -536,30 +620,70 @@ export class LinkShaft extends THREE.Group {
     mesh.geometry = geometry;
   }
 
-  private updateGlowForCamera(camera: THREE.Camera) {
+  private updateGlowForCamera(renderer: THREE.WebGLRenderer, camera: THREE.Camera) {
     if (!this.glowVisible || !this.glowShaft || !this.glowArrow) return;
     this.updateWorldMatrix(true, false);
     camera.updateWorldMatrix(true, false);
+    renderer.getSize(this.rendererSize);
+    const viewportHeight = this.rendererSize.y;
+    if (viewportHeight <= 0) return;
     if (
       this.hasGlowCamera
       && this.lastCameraMatrix.equals(camera.matrixWorld)
+      && this.lastProjectionMatrix.equals(camera.projectionMatrix)
       && this.lastObjectMatrix.equals(this.matrixWorld)
+      && this.lastViewportHeight === viewportHeight
     ) return;
 
-    this.updateRibbonPositions(this.glowShaft.geometry, camera);
-    this.updateRibbonPositions(this.glowArrow.geometry, camera);
+    this.updateRibbonPositions(this.glowShaft.geometry, camera, viewportHeight);
+    this.updateRibbonPositions(this.glowArrow.geometry, camera, viewportHeight);
     this.lastCameraMatrix.copy(camera.matrixWorld);
+    this.lastProjectionMatrix.copy(camera.projectionMatrix);
     this.lastObjectMatrix.copy(this.matrixWorld);
+    this.lastViewportHeight = viewportHeight;
     this.hasGlowCamera = true;
   }
 
-  private updateRibbonPositions(geometry: THREE.BufferGeometry, camera: THREE.Camera | null) {
+  private getPixelsPerWorldUnit(camera: THREE.Camera, worldPoint: THREE.Vector3, viewportHeight: number) {
+    const projectionScale = Math.abs(camera.projectionMatrix.elements[5]);
+    if (camera instanceof THREE.PerspectiveCamera) {
+      this.viewPoint.subVectors(worldPoint, this.cameraPosition);
+      const viewDepth = Math.max(this.viewPoint.dot(this.cameraDirection), camera.near);
+      return viewportHeight * projectionScale / (2 * viewDepth);
+    }
+    if (camera instanceof THREE.OrthographicCamera) return viewportHeight * projectionScale / 2;
+    throw new TypeError("Selected-link glow requires a perspective or orthographic camera.");
+  }
+
+  private getGlowSpreadWorldUnits(camera: THREE.Camera, worldPoint: THREE.Vector3, viewportHeight: number) {
+    const pixelsPerWorldUnit = this.getPixelsPerWorldUnit(camera, worldPoint, viewportHeight);
+    const response = getSelectedLinkGlowZoomResponse(
+      pixelsPerWorldUnit / THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT,
+      SELECTED_LINK_GLOW_3D_ZOOM_EXPONENT,
+    );
+    return this.glowSpread * THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT * response / pixelsPerWorldUnit;
+  }
+
+  private updateRibbonPositions(
+    geometry: THREE.BufferGeometry,
+    camera: THREE.Camera | null,
+    viewportHeight = 0,
+  ) {
     const positions = geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
     const centers = geometry.getAttribute("ribbonCenter") as THREE.BufferAttribute | undefined;
     const tangents = geometry.getAttribute("ribbonTangent") as THREE.BufferAttribute | undefined;
     const sides = geometry.getAttribute("ribbonSide") as THREE.BufferAttribute | undefined;
     const radii = geometry.getAttribute("ribbonRadius") as THREE.BufferAttribute | undefined;
-    if (!positions || !centers || !tangents || !sides || !radii) return;
+    const innerRadii = geometry.getAttribute("ribbonInnerRadius") as THREE.BufferAttribute | undefined;
+    const falloffs = geometry.getAttribute("glowFalloff") as THREE.BufferAttribute | undefined;
+    const capGroupsByVertex = geometry.getAttribute("ribbonCapGroup") as THREE.BufferAttribute | undefined;
+    const capEnds = geometry.getAttribute("ribbonCapEnd") as THREE.BufferAttribute | undefined;
+    const capFractions = geometry.getAttribute("ribbonCapFraction") as THREE.BufferAttribute | undefined;
+    const capRadialFactors = geometry.getAttribute("ribbonCapRadialFactor") as THREE.BufferAttribute | undefined;
+    if (
+      !positions || !centers || !tangents || !sides || !radii || !innerRadii
+      || !falloffs || !capGroupsByVertex || !capEnds || !capFractions || !capRadialFactors
+    ) return;
 
     this.cameraUp.set(0, 1, 0);
     if (camera) {
@@ -572,11 +696,59 @@ export class LinkShaft extends THREE.Group {
       this.cameraDirection.set(0, 0, -1);
     }
 
+    const capGroups = geometry.userData.ribbonCapGroups as RibbonCapGroup[] | undefined;
+    if (capGroups) {
+      for (const capGroup of capGroups) {
+        capGroup.startRadius = 0;
+        capGroup.endRadius = 0;
+        if (capGroup.startIndex !== null && capGroup.startTip) {
+          this.centerWorld.copy(capGroup.startTip);
+          if (camera) this.centerWorld.applyMatrix4(this.matrixWorld);
+          const spread = camera
+            ? this.getGlowSpreadWorldUnits(camera, this.centerWorld, viewportHeight)
+            : this.glowSpread;
+          capGroup.startRadius = innerRadii.getX(capGroup.startIndex) + spread;
+        }
+        if (capGroup.endIndex !== null && capGroup.endTip) {
+          this.centerWorld.copy(capGroup.endTip);
+          if (camera) this.centerWorld.applyMatrix4(this.matrixWorld);
+          const spread = camera
+            ? this.getGlowSpreadWorldUnits(camera, this.centerWorld, viewportHeight)
+            : this.glowSpread;
+          capGroup.endRadius = innerRadii.getX(capGroup.endIndex) + spread;
+        }
+        const requestedCapLength = capGroup.startRadius + capGroup.endRadius;
+        capGroup.scale = requestedCapLength > capGroup.totalLength
+          ? capGroup.totalLength / requestedCapLength
+          : 1;
+      }
+    }
+
     for (let index = 0; index < positions.count; index++) {
-      this.centerWorld.fromBufferAttribute(centers, index);
+      const capGroupIndex = capGroupsByVertex.getX(index);
+      const capEnd = capEnds.getX(index);
+      const capGroup = capGroupIndex >= 0 ? capGroups?.[capGroupIndex] : undefined;
+      if (capGroup && capEnd !== 0) {
+        const capTip = capEnd < 0 ? capGroup.startTip : capGroup.endTip;
+        const capAxis = capEnd < 0 ? capGroup.startAxis : capGroup.endAxis;
+        const capRadius = capEnd < 0 ? capGroup.startRadius : capGroup.endRadius;
+        if (!capTip || !capAxis) continue;
+        this.centerWorld.copy(capTip);
+        this.capAxisWorld.copy(capAxis);
+        if (camera) {
+          this.centerWorld.applyMatrix4(this.matrixWorld);
+          this.capAxisWorld.transformDirection(this.matrixWorld);
+        }
+        this.centerWorld.addScaledVector(
+          this.capAxisWorld,
+          -capRadius * capGroup.scale * capFractions.getX(index),
+        );
+      } else {
+        this.centerWorld.fromBufferAttribute(centers, index);
+        if (camera) this.centerWorld.applyMatrix4(this.matrixWorld);
+      }
       this.tangentWorld.fromBufferAttribute(tangents, index);
       if (camera) {
-        this.centerWorld.applyMatrix4(this.matrixWorld);
         this.tangentWorld.transformDirection(this.matrixWorld);
         if (camera instanceof THREE.PerspectiveCamera) {
           this.viewDirection.subVectors(this.cameraPosition, this.centerWorld);
@@ -598,13 +770,24 @@ export class LinkShaft extends THREE.Group {
         }
       }
       this.facingSide.normalize();
-      this.offsetWorld.copy(this.centerWorld).addScaledVector(this.facingSide, sides.getX(index) * radii.getX(index));
+      const spread = camera
+        ? this.getGlowSpreadWorldUnits(camera, this.centerWorld, viewportHeight)
+        : this.glowSpread;
+      const innerRadius = innerRadii.getX(index);
+      const capRadialFactor = capRadialFactors.getX(index);
+      const isCapArcVertex = capGroup !== undefined && capEnd !== 0 && capFractions.getX(index) < 1;
+      const radius = isCapArcVertex
+        ? (innerRadius + spread) * capRadialFactor
+        : innerRadius + spread * falloffs.getX(index);
+      radii.setX(index, radius);
+      this.offsetWorld.copy(this.centerWorld).addScaledVector(this.facingSide, sides.getX(index) * radius);
       this.offsetLocal.copy(this.offsetWorld);
       if (camera) this.offsetLocal.applyMatrix4(this.inverseWorldMatrix);
       positions.setXYZ(index, this.offsetLocal.x, this.offsetLocal.y, this.offsetLocal.z);
     }
 
     positions.needsUpdate = true;
+    radii.needsUpdate = true;
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
   }

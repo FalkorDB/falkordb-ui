@@ -6,6 +6,205 @@ import { createGlowMaterial } from "../src/glow-material";
 describe("3D edge shaft", () => {
   const start = new THREE.Vector3(0, 0, 0);
   const end = new THREE.Vector3(200, 0, 0);
+  const glowSpread = 6;
+  const glowReferencePixelsPerWorldUnit = 1.566;
+
+  const createTestRenderer = (viewportHeight = 600) => ({
+    getSize: (target: THREE.Vector2) => target.set(800, viewportHeight),
+  } as THREE.WebGLRenderer);
+
+  const createGlowTestShaft = () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
+    shaft.update(
+      start,
+      end,
+      new THREE.LineCurve3(start, end),
+      10,
+      20,
+    );
+    return shaft;
+  };
+
+  const updateGlowForCamera = (
+    shaft: LinkShaft,
+    camera: THREE.Camera,
+    renderer: THREE.WebGLRenderer,
+  ) => {
+    shaft.updateMatrixWorld(true);
+    const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    glow.onBeforeRender(
+      renderer,
+      new THREE.Scene(),
+      camera,
+      glow.geometry,
+      glow.material,
+      new THREE.Group(),
+    );
+  };
+
+  const measureProjectedSpread = (
+    mesh: THREE.Mesh,
+    camera: THREE.Camera,
+    viewportHeight: number,
+    targetX: number,
+    innerRadius: number,
+  ) => {
+    const positions = mesh.geometry.getAttribute("position");
+    const centers = mesh.geometry.getAttribute("ribbonCenter");
+    const sides = mesh.geometry.getAttribute("ribbonSide");
+    const falloffs = mesh.geometry.getAttribute("glowFalloff");
+    let selectedIndex = -1;
+    let nearestDistance = Infinity;
+
+    for (let index = 0; index < positions.count; index++) {
+      if (sides.getX(index) !== 1 || falloffs.getX(index) !== 1) continue;
+      const centerX = centers.getX(index);
+      const distance = Math.abs(centerX - targetX);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        selectedIndex = index;
+      }
+    }
+    if (selectedIndex < 0) throw new Error("Expected an outer selected-link glow vertex.");
+
+    const center = new THREE.Vector3()
+      .fromBufferAttribute(centers, selectedIndex)
+      .applyMatrix4(mesh.matrixWorld);
+    const position = new THREE.Vector3()
+      .fromBufferAttribute(positions, selectedIndex)
+      .applyMatrix4(mesh.matrixWorld);
+    const centerScreen = center.clone().project(camera);
+    const positionScreen = position.clone().project(camera);
+    const projectedRadius = Math.hypot(
+      (positionScreen.x - centerScreen.x) * 400,
+      (positionScreen.y - centerScreen.y) * viewportHeight / 2,
+    );
+    const viewDepth = -center.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    const projectionScale = Math.abs(camera.projectionMatrix.elements[5]);
+    const pixelsPerWorldUnit = camera instanceof THREE.PerspectiveCamera
+      ? viewportHeight * projectionScale / (2 * viewDepth)
+      : viewportHeight * projectionScale / 2;
+    return projectedRadius - innerRadius * pixelsPerWorldUnit;
+  };
+
+  it("caps projected shaft and arrow spread across perspective depths", () => {
+    const referenceDepth = 600 / (2 * Math.tan(Math.PI / 6) * glowReferencePixelsPerWorldUnit);
+    const cases = [
+      { depth: 10_000, response: 0.65 },
+      { depth: referenceDepth, response: 1 },
+      { depth: 500, response: (referenceDepth / 500) ** 0.15 },
+      { depth: 25, response: 1.35 },
+    ];
+
+    for (const { depth, response } of cases) {
+      const camera = new THREE.PerspectiveCamera(60, 800 / 600, 0.1, 100_000);
+      camera.position.set(100, 0, depth);
+      camera.lookAt(100, 0, 0);
+      camera.updateMatrixWorld(true);
+
+      const shaft = createGlowTestShaft();
+      updateGlowForCamera(shaft, camera, createTestRenderer());
+      const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+      const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
+
+      expect(
+        measureProjectedSpread(shaftGlow, camera, 600, 85, 1),
+      ).toBeCloseTo(glowSpread * glowReferencePixelsPerWorldUnit * response, 1);
+      expect(
+        measureProjectedSpread(arrowGlow, camera, 600, 170, 5),
+      ).toBeCloseTo(glowSpread * glowReferencePixelsPerWorldUnit * response, 1);
+      shaft.dispose();
+    }
+  });
+
+  it("updates projected glow after projection or viewport changes without replacing geometry", () => {
+    const referenceDepth = 600 / (2 * Math.tan(Math.PI / 6) * glowReferencePixelsPerWorldUnit);
+    const camera = new THREE.PerspectiveCamera(60, 800 / 600, 0.1, 100_000);
+    camera.position.set(100, 0, referenceDepth);
+    camera.lookAt(100, 0, 0);
+    camera.updateMatrixWorld(true);
+
+    let viewportHeight = 600;
+    const renderer = {
+      getSize: (target: THREE.Vector2) => target.set(800, viewportHeight),
+    } as THREE.WebGLRenderer;
+    const shaft = createGlowTestShaft();
+    updateGlowForCamera(shaft, camera, renderer);
+    const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const geometry = glow.geometry;
+    const index = geometry.index;
+    const initialSpread = measureProjectedSpread(glow, camera, viewportHeight, 85, 1);
+
+    camera.zoom = 2;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    updateGlowForCamera(shaft, camera, renderer);
+    const projectedSpread = measureProjectedSpread(glow, camera, viewportHeight, 85, 1);
+
+    expect(projectedSpread).toBeCloseTo(
+      glowSpread * glowReferencePixelsPerWorldUnit * 2 ** 0.15,
+      1,
+    );
+    expect(projectedSpread).toBeGreaterThan(initialSpread);
+    expect(glow.geometry).toBe(geometry);
+    expect(glow.geometry.index).toBe(index);
+
+    viewportHeight = 900;
+    updateGlowForCamera(shaft, camera, renderer);
+    const resizedSpread = measureProjectedSpread(glow, camera, viewportHeight, 85, 1);
+
+    expect(resizedSpread).toBeCloseTo(
+      glowSpread * glowReferencePixelsPerWorldUnit * 3 ** 0.15,
+      1,
+    );
+    expect(glow.geometry).toBe(geometry);
+    expect(glow.geometry.index).toBe(index);
+    shaft.dispose();
+  });
+
+  it("caps projected shaft and arrow spread across orthographic zoom", () => {
+    const camera = new THREE.OrthographicCamera(-400, 400, 300, -300, 0.1, 10_000);
+    camera.position.set(100, 0, 1_000);
+    camera.lookAt(100, 0, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    const shaft = createGlowTestShaft();
+
+    for (const { zoom, response } of [
+      { zoom: 1, response: (1 / glowReferencePixelsPerWorldUnit) ** 0.15 },
+      { zoom: 100, response: 1.35 },
+    ]) {
+      camera.zoom = zoom;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
+      updateGlowForCamera(shaft, camera, createTestRenderer());
+      const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+      const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as THREE.Mesh;
+
+      expect(
+        measureProjectedSpread(shaftGlow, camera, 600, 85, 1),
+      ).toBeCloseTo(glowSpread * glowReferencePixelsPerWorldUnit * response, 1);
+      expect(
+        measureProjectedSpread(arrowGlow, camera, 600, 170, 5),
+      ).toBeCloseTo(glowSpread * glowReferencePixelsPerWorldUnit * response, 1);
+    }
+
+    shaft.dispose();
+  });
+
+  it("keeps projected glow finite when a perspective link crosses the camera plane", () => {
+    const camera = new THREE.PerspectiveCamera(60, 800 / 600, 0.1, 1_000);
+    camera.position.set(100, 0, 0);
+    camera.lookAt(100, 0, -1);
+    camera.updateMatrixWorld(true);
+    const shaft = createGlowTestShaft();
+    const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+
+    expect(() => updateGlowForCamera(shaft, camera, createTestRenderer())).not.toThrow();
+    expect(Array.from(glow.geometry.getAttribute("position").array).every(Number.isFinite)).toBe(true);
+    shaft.dispose();
+  });
 
   const connectedComponentCount = (geometry: THREE.BufferGeometry) => {
     const index = geometry.getIndex();
@@ -316,7 +515,7 @@ describe("3D edge shaft", () => {
       camera.lookAt(50, 0, 0);
       camera.updateMatrixWorld(true);
       arrowGlow.onBeforeRender(
-        {} as THREE.WebGLRenderer,
+        createTestRenderer(),
         new THREE.Scene(),
         camera,
         arrowGlow.geometry,
@@ -422,7 +621,7 @@ describe("3D edge shaft", () => {
       camera.lookAt(50, 0, 0);
       camera.updateMatrixWorld(true);
       glow.onBeforeRender(
-        {} as THREE.WebGLRenderer,
+        createTestRenderer(),
         new THREE.Scene(),
         camera,
         glow.geometry,
@@ -434,11 +633,11 @@ describe("3D edge shaft", () => {
     };
 
     const sideView = renderForCamera(new THREE.Vector3(50, 0, 100), new THREE.Vector3(0, 1, 0));
-    expect(sideView.max.y - sideView.min.y).toBeGreaterThan(10);
+    expect(sideView.max.y - sideView.min.y).toBeGreaterThan(4);
     expect(sideView.max.z - sideView.min.z).toBeLessThan(0.0001);
 
     const topView = renderForCamera(new THREE.Vector3(50, 100, 0), new THREE.Vector3(0, 0, 1));
-    expect(topView.max.z - topView.min.z).toBeGreaterThan(10);
+    expect(topView.max.z - topView.min.z).toBeGreaterThan(4);
     expect(topView.max.y - topView.min.y).toBeLessThan(0.0001);
     shaft.dispose();
   });
@@ -455,7 +654,7 @@ describe("3D edge shaft", () => {
     camera.updateMatrixWorld(true);
     const render = () => {
       glow.onBeforeRender(
-        {} as THREE.WebGLRenderer,
+        createTestRenderer(),
         new THREE.Scene(),
         camera,
         glow.geometry,
@@ -471,7 +670,7 @@ describe("3D edge shaft", () => {
     const secondBounds = render();
     const positions = glow.geometry.getAttribute("position");
 
-    expect(firstBounds.max.x - firstBounds.min.x).toBeGreaterThan(10);
+    expect(firstBounds.max.x - firstBounds.min.x).toBeGreaterThan(5);
     expect(firstBounds.max.z - firstBounds.min.z).toBeCloseTo(100, 3);
     expect(Array.from(positions.array).every(Number.isFinite)).toBe(true);
     expect(secondBounds.max.x - secondBounds.min.x).toBeCloseTo(firstBounds.max.x - firstBounds.min.x);

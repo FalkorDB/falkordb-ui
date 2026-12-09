@@ -250,7 +250,7 @@ naturally change their projected screen size.
 | `edgeGap` | `2` | Shared gap between link endpoints and node borders, in graph/world units |
 | `selectedGlowColor` | `[59, 130, 246]` | Persistent selected/hovered link and arrowhead halo color as `[r, g, b]` |
 | `selectedGlowOpacity` | `0.8` | Persistent selected/hovered link and arrowhead halo opacity (0–1) |
-| `selectedGlowSpread` | `6` | Selected/hovered link and arrowhead halo spread in 3D world units, projected to the 2D screen at the current zoom |
+| `selectedGlowSpread` | `6` | Reference 3D world-space halo spread for selected/hovered links and arrowheads; the screen-space response changes gently with zoom and is capped at 0.65×–1.35× |
 | `twoD.linkStyle.arrowWidthRatio` | `1.6` | 2D arrow width-to-height ratio |
 | `twoD.linkStyle.arrowNotchRatio` | `0.2` | 2D arrow notch depth ratio |
 | `twoD.linkStyle.selfLoopCurveFactor` | `11.67` | 2D self-loop curve factor |
