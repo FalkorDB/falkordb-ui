@@ -57,13 +57,17 @@ import type { Graph3D } from "./canvas-3d.js";
 
 const PADDING = 2;
 
-function getTwoDSelectedLinkGlowSpread(spread: number, globalScale: number) {
+function getTwoDSelectedLinkGlowSpread(
+  spread: number,
+  globalScale: number,
+  drawablePathLength: number,
+) {
   const unitsToGraph = THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / globalScale;
   const zoomResponse = getSelectedGlowZoomResponse(
     globalScale / SELECTED_LINK_GLOW_REFERENCE_ZOOM,
     SELECTED_GLOW_2D_ZOOM_EXPONENT,
   );
-  return spread * unitsToGraph * zoomResponse;
+  return Math.min(spread * unitsToGraph * zoomResponse, drawablePathLength * 0.1);
 }
 
 function getTwoDSelectedNodeGlowSpread(spread: number, globalScale: number) {
@@ -2466,16 +2470,17 @@ class FalkorDBCanvas extends HTMLElement {
     source: GraphNode,
     target: GraphNode,
     link: GraphLink,
-  ) {
+  ): number {
     const { selectedGlowColor, selectedGlowOpacity, selectedGlowSpread } = this.config.linkStyle;
-    if (!isSelected || selectedGlowOpacity <= 0 || selectedGlowSpread <= 0) return;
+    if (!isSelected || selectedGlowOpacity <= 0 || selectedGlowSpread <= 0) return 0;
 
     const threeDConfig = this.config.modeConfig.threeD;
     const threeDLinkWidth = threeDConfig.linkWidthSelected
       ?? Math.max(link.width ?? LINK_WIDTH, threeDConfig.linkWidth) * SELECTED_LINK_WIDTH_SCALE;
     const unitsToGraph = THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / globalScale;
     const innerRadius = threeDLinkWidth / 2 * unitsToGraph;
-    const spread = getTwoDSelectedLinkGlowSpread(selectedGlowSpread, globalScale);
+    const drawablePathLength = this.getLinkGlowPathLength(path);
+    const spread = getTwoDSelectedLinkGlowSpread(selectedGlowSpread, globalScale, drawablePathLength);
     const outerRadius = innerRadius + spread;
     const segmentCount = this.getLinkGlowSegmentCount(path, outerRadius * 0.25);
 
@@ -2541,6 +2546,7 @@ class FalkorDBCanvas extends HTMLElement {
       ctx.restore();
     }
     ctx.restore();
+    return drawablePathLength;
   }
 
   private createSelectedLinkGlowGradient(
@@ -2641,6 +2647,20 @@ class FalkorDBCanvas extends HTMLElement {
       normalX: tangentLength > 0 ? -tangentY / tangentLength : 0,
       normalY: tangentLength > 0 ? tangentX / tangentLength : 1,
     };
+  }
+
+  private getLinkGlowPathLength(path: LinkGlowPath) {
+    const sampleCount = 32;
+    let length = 0;
+    let previousFrame = this.getLinkGlowFrame(path, 0);
+
+    for (let sample = 1; sample <= sampleCount; sample += 1) {
+      const frame = this.getLinkGlowFrame(path, sample / sampleCount);
+      length += Math.hypot(frame.x - previousFrame.x, frame.y - previousFrame.y);
+      previousFrame = frame;
+    }
+
+    return length;
   }
 
   private getLinkGlowSegmentCount(path: LinkGlowPath, maxDeviation: number) {
@@ -2774,12 +2794,13 @@ class FalkorDBCanvas extends HTMLElement {
     isSelected: boolean,
     globalScale: number,
     target: GraphNode,
+    drawablePathLength: number,
   ) {
     const { selectedGlowColor, selectedGlowOpacity, selectedGlowSpread } = this.config.linkStyle;
     if (!isSelected || selectedGlowOpacity <= 0 || selectedGlowSpread <= 0) return;
 
     const unitsToGraph = THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / globalScale;
-    const spread = getTwoDSelectedLinkGlowSpread(selectedGlowSpread, globalScale);
+    const spread = getTwoDSelectedLinkGlowSpread(selectedGlowSpread, globalScale, drawablePathLength);
     const outerRadius = arrow.arrowHalfWidth * unitsToGraph + spread;
     const [red, green, blue] = selectedGlowColor;
     const steps = 16;
@@ -2860,6 +2881,7 @@ class FalkorDBCanvas extends HTMLElement {
     // the label background rect (which happens for short links where the
     // bezier midpoint and the arrow tip are at almost the same position).
     let pendingArrow: LinkArrow | null = null;
+    let pendingArrowPathLength = 0;
 
     if (start.id === end.id) {
       const nodeSize = start.size;
@@ -2917,7 +2939,15 @@ class FalkorDBCanvas extends HTMLElement {
           control2: { x: start.x + d, y: start.y },
           end: { x: start.x!, y: start.y! },
         };
-      this.strokeSelectedLinkGlow(ctx, globalScale, isLinkSelected, glowPath, start, end, link);
+      pendingArrowPathLength = this.strokeSelectedLinkGlow(
+        ctx,
+        globalScale,
+        isLinkSelected,
+        glowPath,
+        start,
+        end,
+        link,
+      );
 
       ctx.strokeStyle = link.color;
       ctx.beginPath();
@@ -3071,7 +3101,7 @@ class FalkorDBCanvas extends HTMLElement {
       const subCtrlY = (1 - tLinePrime) * gapStartY + tLinePrime * newP1Y;
 
       ctx.setLineDash(this.config.linkLineDash?.(link) ?? []);
-      this.strokeSelectedLinkGlow(ctx, globalScale, isLinkSelected, {
+      pendingArrowPathLength = this.strokeSelectedLinkGlow(ctx, globalScale, isLinkSelected, {
         kind: "quadratic",
         start: { x: gapStartX, y: gapStartY },
         control: { x: subCtrlX, y: subCtrlY },
@@ -3138,7 +3168,14 @@ class FalkorDBCanvas extends HTMLElement {
 
     // Draw arrowhead last so it always appears on top of the label background.
     if (pendingArrow) {
-      this.strokeSelectedLinkArrowGlow(ctx, pendingArrow, isLinkSelected, globalScale, end);
+      this.strokeSelectedLinkArrowGlow(
+        ctx,
+        pendingArrow,
+        isLinkSelected,
+        globalScale,
+        end,
+        pendingArrowPathLength,
+      );
       ctx.fillStyle = link.color;
       this.traceLinkArrow(ctx, pendingArrow);
       ctx.fill();

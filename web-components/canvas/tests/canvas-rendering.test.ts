@@ -390,6 +390,81 @@ describe("2D glow rendered pixels", () => {
     canvas.remove();
   });
 
+  it("limits low-zoom 2D selected-link glow relative to drawable length", () => {
+    const selectedGlowSpread = 6;
+    const selectedLinkWidth = 1.5;
+    const zoom = 0.5;
+    const measureGlow = (linkLength: number) => {
+      const canvas = createCanvas();
+      canvas.setConfig({
+        width: 800,
+        height: 600,
+        largeGraph: { enabled: false },
+        isLinkSelected: () => true,
+        linkStyle: {
+          selectedGlowColor: [255, 0, 255],
+          selectedGlowOpacity: 0.72,
+          selectedGlowSpread,
+        },
+        threeD: { linkWidth: selectedLinkWidth, linkWidthSelected: selectedLinkWidth },
+      });
+      canvas.setData({
+        nodes: [
+          { id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} },
+          { id: 2, labels: ["B"], visible: true, color: "#0000ff", data: {} },
+        ],
+        links: [
+          { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 1, data: {} },
+        ],
+      });
+
+      const link = canvas.getGraphData().links[0];
+      link.source.x = 100;
+      link.source.y = 200;
+      link.target.x = 100 + linkLength;
+      link.target.y = 200;
+      const context = createCtxSpy();
+      const strokes: Array<{ style: string | CanvasGradient | CanvasPattern; width: number }> = [];
+      let drawablePathLength = 0;
+      context.stroke.mockImplementation(() => {
+        strokes.push({ style: context.strokeStyle, width: context.lineWidth });
+      });
+      context.quadraticCurveTo.mockImplementation((_controlX, _controlY, endX, endY) => {
+        const [startX, startY] = context.moveTo.mock.calls.at(-1) ?? [];
+        drawablePathLength = Math.hypot(endX - startX, endY - startY);
+      });
+      getLastInstance().callbacks.linkCanvasObject!(link, context, zoom);
+
+      const shaftStroke = strokes.find(stroke => typeof stroke.style !== "string");
+      const arrowGlowWidths = strokes
+        .filter(stroke => typeof stroke.style === "string" && stroke.style.startsWith("rgba(255, 0, 255,"))
+        .map(stroke => stroke.width);
+      canvas.remove();
+      if (shaftStroke === undefined || arrowGlowWidths.length === 0 || drawablePathLength <= 0) {
+        throw new Error("Expected selected shaft and arrow glow along a drawable link path.");
+      }
+
+      const innerRadius = selectedLinkWidth / 2
+        * canvasUtils.THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / zoom;
+      return {
+        drawablePathLength,
+        spread: shaftStroke.width / 2 - innerRadius,
+        arrowSpread: Math.max(...arrowGlowWidths) * 8 / 15,
+      };
+    };
+
+    const shortLink = measureGlow(100);
+    const ordinaryLink = measureGlow(600);
+    const uncappedSpread = selectedGlowSpread
+      * canvasUtils.THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / zoom * 1.25;
+
+    expect(shortLink.spread).toBeLessThanOrEqual(shortLink.drawablePathLength * 0.1);
+    expect(shortLink.arrowSpread).toBeLessThanOrEqual(shortLink.drawablePathLength * 0.1);
+    expect(ordinaryLink.drawablePathLength * 0.1).toBeGreaterThan(uncappedSpread);
+    expect(ordinaryLink.spread).toBeCloseTo(uncappedSpread, 4);
+    expect(ordinaryLink.arrowSpread).toBeCloseTo(uncappedSpread, 4);
+  });
+
   it("keeps the selected-link shaft and arrow glow response within bounds across 2D zoom", () => {
     const selectedGlowSpread = 6;
     const selectedLinkWidth = 1.5;
@@ -418,9 +493,9 @@ describe("2D glow rendered pixels", () => {
       });
 
       const link = canvas.getGraphData().links[0];
-      link.source.x = -500;
+      link.source.x = -100000;
       link.source.y = 0;
-      link.target.x = 500;
+      link.target.x = 100000;
       link.target.y = 0;
       const context = createCtxSpy();
       const strokes: Array<{ style: string | CanvasGradient | CanvasPattern; width: number }> = [];

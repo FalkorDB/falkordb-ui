@@ -226,7 +226,7 @@ remain shared.
 | `twoD.nodeStyle.captionGap` | `1` | Non-negative, finite gap in world units from the node border to an outside caption in 2D. Invalid values throw `RangeError` |
 | `nodeStyle.selectedGlowColor` | `[59, 130, 246]` | Persistent selected-node halo color as `[r, g, b]` |
 | `nodeStyle.selectedGlowOpacity` | `0.8` | Persistent selected-node halo opacity (0–1) |
-| `nodeStyle.selectedGlowSpread` | `12` | Selected-node halo spread at the default node size (9); scales proportionally with node size in both renderers |
+| `nodeStyle.selectedGlowSpread` | `12` | Selected-node halo spread at the default node size (9); scales proportionally with node size in both renderers, with far-zoom growth capped at 2× |
 | `nodeStyle.expansionGlow.color` | `[255, 234, 167]` | Expansion/collapse pulse color as `[r, g, b]` |
 | `nodeStyle.expansionGlow.opacity` | `0.9` | Expansion/collapse pulse peak opacity (0–1) |
 | `nodeStyle.expansionGlow.spread` | `10` | Expansion/collapse pulse spread in 3D world units, projected to the 2D screen at the current zoom |
@@ -251,7 +251,7 @@ naturally change their projected screen size.
 | `edgeGap` | `2` | Shared gap between link endpoints and node borders, in graph/world units |
 | `selectedGlowColor` | `[59, 130, 246]` | Persistent selected/hovered link and arrowhead halo color as `[r, g, b]` |
 | `selectedGlowOpacity` | `0.8` | Persistent selected/hovered link and arrowhead halo opacity (0–1) |
-| `selectedGlowSpread` | `6` | Reference 3D world-space halo spread for selected/hovered links and arrowheads; the screen-space response changes gently with zoom and is capped at 1.25×–1.5× |
+| `selectedGlowSpread` | `6` | Reference 3D world-space halo spread for selected/hovered links and arrowheads; in 2D, shaft and arrow spread is capped at 10% of the drawable path length, while the 3D screen-space response changes gently with zoom and is capped at 1.25×–1.5× |
 | `twoD.linkStyle.arrowWidthRatio` | `1.6` | 2D arrow width-to-height ratio |
 | `twoD.linkStyle.arrowNotchRatio` | `0.2` | 2D arrow notch depth ratio |
 | `twoD.linkStyle.selfLoopCurveFactor` | `11.67` | 2D self-loop curve factor |
