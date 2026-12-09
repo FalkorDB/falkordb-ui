@@ -53,7 +53,7 @@ export const LINK_WIDTH = 1;
 export const SELECTED_LINK_WIDTH_SCALE = 1.5;
 /** CSS pixels per 3D world unit in the default reference view used for glow parity. */
 export const THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT = 1.566;
-export const SELECTED_GLOW_MIN_RESPONSE = 0.9;
+export const SELECTED_GLOW_MIN_RESPONSE = 1.25;
 export const SELECTED_GLOW_MAX_RESPONSE = 1.5;
 export const SELECTED_LINK_GLOW_REFERENCE_ZOOM = 1.43;
 export const SELECTED_GLOW_2D_ZOOM_EXPONENT = 0.25;

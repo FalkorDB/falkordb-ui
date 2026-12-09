@@ -346,7 +346,7 @@ describe("2D glow rendered pixels", () => {
     canvas.remove();
   });
 
-  it("softens the 2D selected-link shaft and arrow glow response to zoom", () => {
+  it("keeps the selected-link shaft and arrow glow response within bounds across 2D zoom", () => {
     const selectedGlowSpread = 6;
     const selectedLinkWidth = 1.5;
     const measureGlowWidths = (zoom: number) => {
@@ -403,14 +403,14 @@ describe("2D glow rendered pixels", () => {
     const extremeLowZoom = measureGlowWidths(0.01);
     const lowZoom = measureGlowWidths(0.5);
     const referenceZoom = measureGlowWidths(GLOW_REFERENCE_ZOOM);
-    const highZoom = measureGlowWidths(2.86);
+    const highZoom = measureGlowWidths(5);
     const extremeHighZoom = measureGlowWidths(100);
     const spreadInPixels = selectedGlowSpread * canvasUtils.THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT;
     const innerRadiusInPixels = selectedLinkWidth / 2
       * canvasUtils.THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT;
     const zoomResponse = (zoom: number) => Math.min(
       1.5,
-      Math.max(0.9, (zoom / GLOW_REFERENCE_ZOOM) ** 0.25),
+      Math.max(1.25, (zoom / GLOW_REFERENCE_ZOOM) ** 0.25),
     );
     const expectedShaftWidth = (zoom: number) => 2 * (
       innerRadiusInPixels + spreadInPixels * zoomResponse(zoom)
@@ -421,21 +421,21 @@ describe("2D glow rendered pixels", () => {
     expect(extremeLowZoom.shaft).toBeCloseTo(expectedShaftWidth(0.01), 4);
     expect(lowZoom.shaft).toBeCloseTo(expectedShaftWidth(0.5), 4);
     expect(referenceZoom.shaft).toBeCloseTo(expectedShaftWidth(GLOW_REFERENCE_ZOOM), 4);
-    expect(highZoom.shaft).toBeCloseTo(expectedShaftWidth(2.86), 4);
+    expect(highZoom.shaft).toBeCloseTo(expectedShaftWidth(5), 4);
     expect(extremeHighZoom.shaft).toBeCloseTo(expectedShaftWidth(100), 4);
     expect(extremeLowZoom.arrow).toBeCloseTo(expectedArrowWidth(0.01), 4);
     expect(lowZoom.arrow).toBeCloseTo(expectedArrowWidth(0.5), 4);
     expect(referenceZoom.arrow).toBeCloseTo(expectedArrowWidth(GLOW_REFERENCE_ZOOM), 4);
-    expect(highZoom.arrow).toBeCloseTo(expectedArrowWidth(2.86), 4);
+    expect(highZoom.arrow).toBeCloseTo(expectedArrowWidth(5), 4);
     expect(extremeHighZoom.arrow).toBeCloseTo(expectedArrowWidth(100), 4);
-    expect(extremeLowZoom.shaft).toBeLessThan(referenceZoom.shaft);
-    expect(lowZoom.shaft).toBeLessThan(referenceZoom.shaft);
+    expect(extremeLowZoom.shaft).toBeCloseTo(referenceZoom.shaft, 4);
+    expect(lowZoom.shaft).toBeCloseTo(referenceZoom.shaft, 4);
     expect(highZoom.shaft).toBeGreaterThan(referenceZoom.shaft);
-    expect(extremeHighZoom.shaft).toBeGreaterThan(referenceZoom.shaft);
-    expect(extremeLowZoom.arrow).toBeLessThan(referenceZoom.arrow);
-    expect(lowZoom.arrow).toBeLessThan(referenceZoom.arrow);
+    expect(extremeHighZoom.shaft).toBeGreaterThan(highZoom.shaft);
+    expect(extremeLowZoom.arrow).toBeCloseTo(referenceZoom.arrow, 4);
+    expect(lowZoom.arrow).toBeCloseTo(referenceZoom.arrow, 4);
     expect(highZoom.arrow).toBeGreaterThan(referenceZoom.arrow);
-    expect(extremeHighZoom.arrow).toBeGreaterThan(referenceZoom.arrow);
+    expect(extremeHighZoom.arrow).toBeGreaterThan(highZoom.arrow);
   });
 
   it("rounds the source-side edge of the selected-link glow", () => {

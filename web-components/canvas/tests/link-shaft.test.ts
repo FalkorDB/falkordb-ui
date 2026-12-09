@@ -91,9 +91,9 @@ describe("3D edge shaft", () => {
   it("caps projected shaft and arrow spread across perspective depths", () => {
     const referenceDepth = 600 / (2 * Math.tan(Math.PI / 6) * glowReferencePixelsPerWorldUnit);
     const cases = [
-      { depth: 10_000, response: 0.9 },
-      { depth: referenceDepth, response: 1 },
-      { depth: 500, response: (referenceDepth / 500) ** 0.15 },
+      { depth: 10_000, response: 1.25 },
+      { depth: referenceDepth, response: 1.25 },
+      { depth: 500, response: Math.max(1.25, (referenceDepth / 500) ** 0.15) },
       { depth: 10, response: 1.5 },
     ];
 
@@ -136,14 +136,14 @@ describe("3D edge shaft", () => {
     const index = geometry.index;
     const initialSpread = measureProjectedSpread(glow, camera, viewportHeight, 85, 1);
 
-    camera.zoom = 2;
+    camera.zoom = 10;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld(true);
     updateGlowForCamera(shaft, camera, renderer);
     const projectedSpread = measureProjectedSpread(glow, camera, viewportHeight, 85, 1);
 
     expect(projectedSpread).toBeCloseTo(
-      glowSpread * glowReferencePixelsPerWorldUnit * 2 ** 0.15,
+      glowSpread * glowReferencePixelsPerWorldUnit * 10 ** 0.15,
       1,
     );
     expect(projectedSpread).toBeGreaterThan(initialSpread);
@@ -155,7 +155,7 @@ describe("3D edge shaft", () => {
     const resizedSpread = measureProjectedSpread(glow, camera, viewportHeight, 85, 1);
 
     expect(resizedSpread).toBeCloseTo(
-      glowSpread * glowReferencePixelsPerWorldUnit * 3 ** 0.15,
+      glowSpread * glowReferencePixelsPerWorldUnit * 15 ** 0.15,
       1,
     );
     expect(glow.geometry).toBe(geometry);
@@ -172,7 +172,7 @@ describe("3D edge shaft", () => {
     const shaft = createGlowTestShaft();
 
     for (const { zoom, response } of [
-      { zoom: 1, response: (1 / glowReferencePixelsPerWorldUnit) ** 0.15 },
+      { zoom: 1, response: 1.25 },
       { zoom: 100, response: 1.5 },
     ]) {
       camera.zoom = zoom;
