@@ -607,12 +607,66 @@ describe("low-zoom draw skipping", () => {
     resetForceGraphMockState();
   });
 
+  it("selected node halo culling uses the 2x far-zoom bound in 2D", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { viewportPadding: 0 },
+      isNodeSelected: () => true,
+      nodeStyle: { selectedGlowSpread: 40 },
+    });
+    canvas.setData({
+      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: {} }],
+      links: [],
+    });
+
+    const node = canvas.getGraphData().nodes[0];
+    node.x = 8_080;
+    node.y = 0;
+    node.size = 9;
+    triggerZoom({ k: 0.05, x: 0, y: 0 });
+
+    const ctx = createCtxSpy();
+    getLastInstance().callbacks.nodeCanvasObject!(node, ctx);
+
+    expect(ctx.arc).toHaveBeenCalled();
+  });
+
   describe("3D culling diagnostics", () => {
     afterEach(() => {
       document.body.innerHTML = "";
       resetForceGraphMockState();
       resetForceGraph3DMockState();
       vi.restoreAllMocks();
+    });
+
+    it("selected node halo culling uses the 2x far-zoom bound", async () => {
+      const canvas = createCanvas();
+      canvas.setConfig({
+        width: 1000,
+        height: 600,
+        largeGraph: { enabled: true, viewportPadding: 0 },
+        isNodeSelected: () => true,
+        nodeStyle: { selectedGlowSpread: 40 },
+      });
+      canvas.setData({
+        nodes: [{ id: 1, labels: ["A"], visible: true, color: "#f00", data: {} }],
+        links: [],
+      });
+      await canvas.setDimension("3d");
+
+      const graph = forceGraph3DMockState.lastInstance!;
+      const node = canvas.getGraphData().nodes[0];
+      Object.assign(node, { x: 690, y: 0, z: 0 });
+      const nodeFactory = graph.callback("nodeThreeObject") as (current: GraphNode) => Object3D;
+      const object = nodeFactory(node);
+      object.position.set(690, 0, 0);
+      Object.assign(object, { __graphObjType: "node", __data: node });
+      graph.sceneObject.add(object);
+      graph.controlsChanged();
+
+      expect(object.visible).toBe(true);
     });
 
     it("counts partial bounds and actual captions independently of the caption limit", async () => {

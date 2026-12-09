@@ -270,7 +270,7 @@ describe("2D glow rendered pixels", () => {
     canvas.remove();
   });
 
-  it("scales the 2D selected-node halo with node size across zoom", () => {
+  it("scales the 2D selected-node halo with node size", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       width: 800,
@@ -302,10 +302,54 @@ describe("2D glow rendered pixels", () => {
     };
 
     const reference = measureNormalizedHaloRadius(1.43, 9);
-    for (const [zoom, nodeSize] of [[0.25, 9], [4, 9], [1.43, 18]]) {
-      const actual = measureNormalizedHaloRadius(zoom, nodeSize);
-      expect(Math.abs(actual - reference)).toBeLessThanOrEqual(0.25);
-    }
+    const largerNode = measureNormalizedHaloRadius(1.43, 18);
+    expect(Math.abs(largerNode - reference)).toBeLessThanOrEqual(0.25);
+    canvas.remove();
+  });
+
+  it("selected-node halo far-zoom cap remains at 2x", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isNodeSelected: () => true,
+      nodeStyle: {
+        selectedGlowColor: [255, 0, 255],
+        selectedGlowOpacity: 0.72,
+        selectedGlowSpread: 12,
+      },
+    });
+    canvas.setData({
+      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} }],
+      links: [],
+    });
+
+    const node = canvas.getGraphData().nodes[0];
+    const instance = getLastInstance();
+    const measureNormalizedHaloRadius = (zoom: number, nodeSize: number) => {
+      node.size = nodeSize;
+      node.x = 200 / zoom;
+      node.y = 200 / zoom;
+      instance.callbacks.onZoom?.({ k: zoom, x: 0, y: 0 });
+      const context = createPixelCanvas(800, 600).getContext("2d");
+      context.setTransform(zoom, 0, 0, zoom, 0, 0);
+      instance.callbacks.nodeCanvasObject!(node, context);
+      return findMagentaRadius(context, 200, 200, 1, 0, 400) / (zoom * nodeSize);
+    };
+
+    const reference = measureNormalizedHaloRadius(1.43, 90);
+    const far = measureNormalizedHaloRadius(0.05, 90);
+    expect(node.size).toBe(90);
+    const farther = measureNormalizedHaloRadius(0.01, 450);
+    const close = measureNormalizedHaloRadius(4, 9);
+    expect(far).toBeGreaterThan(reference * 1.4);
+    expect(far).toBeLessThan(reference * 1.8);
+    expect(farther).toBeCloseTo(far, 0);
+    expect(close).toBeCloseTo(reference, 1);
+    expect(canvasUtils.getSelectedNodeGlowZoomResponse(1, 0.25)).toBe(1);
+    expect(canvasUtils.getSelectedNodeGlowZoomResponse(100, 0.25)).toBe(2);
+    expect(node.size).toBe(9);
     canvas.remove();
   });
 

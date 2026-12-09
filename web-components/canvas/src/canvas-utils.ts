@@ -71,6 +71,10 @@ export function getSelectedGlowZoomResponse(zoomRatio: number, exponent: number)
   );
 }
 
+export function getSelectedNodeGlowZoomResponse(zoomRatio: number, exponent: number): number {
+  return Math.min(2, Math.max(1, zoomRatio ** exponent));
+}
+
 export function getSelectedNodeOutlineRadius(
   nodeSize: number,
   selectedGlowSpread: number,

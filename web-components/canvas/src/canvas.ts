@@ -38,6 +38,7 @@ import {
   LINK_FONT_SIZE,
   LINK_WIDTH,
   getSelectedGlowZoomResponse,
+  getSelectedNodeGlowZoomResponse,
   SELECTED_LINK_GLOW_REFERENCE_ZOOM,
   SELECTED_GLOW_2D_ZOOM_EXPONENT,
   SELECTED_LINK_WIDTH_SCALE,
@@ -63,6 +64,13 @@ function getTwoDSelectedLinkGlowSpread(spread: number, globalScale: number) {
     SELECTED_GLOW_2D_ZOOM_EXPONENT,
   );
   return spread * unitsToGraph * zoomResponse;
+}
+
+function getTwoDSelectedNodeGlowSpread(spread: number, globalScale: number) {
+  return spread * getSelectedNodeGlowZoomResponse(
+    SELECTED_LINK_GLOW_REFERENCE_ZOOM / globalScale,
+    SELECTED_GLOW_2D_ZOOM_EXPONENT,
+  );
 }
 
 function cloneCameraState(state: CameraState): CameraState {
@@ -2017,7 +2025,7 @@ class FalkorDBCanvas extends HTMLElement {
       && selectedGlowSpread > 0
       && selectedGlowOpacity > 0;
     const selectedGlowRadius = hasSelectedGlow
-      ? getSelectedNodeOutlineRadius(node.size, selectedGlowSpread, selectedGlowOpacity)
+      ? getSelectedNodeOutlineRadius(node.size, selectedGlowSpread * 2, selectedGlowOpacity)
       : 0;
     const renderRadius = Math.max(node.size + PADDING + spread, selectedGlowRadius);
     const x = node.x ?? 0;
@@ -2283,7 +2291,7 @@ class FalkorDBCanvas extends HTMLElement {
       drawRadialGlow(
         selectedGlowColor,
         selectedGlowOpacity,
-        selectedGlowSpread,
+        getTwoDSelectedNodeGlowSpread(selectedGlowSpread, this.cullingZoom),
         selectedGlowOpacity,
         false,
         true,

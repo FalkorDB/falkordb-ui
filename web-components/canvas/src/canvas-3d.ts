@@ -18,15 +18,19 @@ import {
   LINK_DISTANCE,
   LINK_WIDTH,
   SELECTED_LINK_WIDTH_SCALE,
+  SELECTED_GLOW_3D_ZOOM_EXPONENT,
+  THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT,
   getContrastTextColor,
   getNodeDisplayText,
   getSelectedNodeOutlineRadius,
+  getSelectedNodeGlowZoomResponse,
   wrapVisibleLinks,
 } from "./canvas-utils.js";
 import { DEFAULT_LEVEL_DISTANCE, computeRadialPositions, computeTreePositions } from "./layouts.js";
 import { NodeInstances } from "./node-instances.js";
 import { LinkShaft } from "./link-shaft.js";
 import { createGlowMaterial } from "./glow-material.js";
+import { getThreeDPixelsPerWorldUnit } from "./three-d-glow-utils.js";
 import { ForceLayoutClient } from "./force-layout-client.js";
 import type { LayoutNode } from "./force-layout.js";
 
@@ -218,6 +222,12 @@ export class Graph3D {
 
   private readonly bounds = new THREE.Sphere();
 
+  private readonly nodeGlowWorldPosition = new THREE.Vector3();
+
+  private readonly nodeGlowViewPoint = new THREE.Vector3();
+
+  private readonly nodeGlowViewportSize = new THREE.Vector2();
+
   private instances: NodeInstances;
 
   private layoutWorker: ForceLayoutClient;
@@ -323,7 +333,7 @@ export class Graph3D {
     const { selectedGlowSpread, selectedGlowOpacity, expansionGlow } = this.host.config.nodeStyle;
     const selectedNodeRadius = getSelectedNodeOutlineRadius(
       node.size,
-      selectedGlowSpread,
+      selectedGlowSpread * 2,
       selectedGlowOpacity,
     );
     const expansionTime = node.expand?.[1];
@@ -1672,6 +1682,21 @@ export class Graph3D {
     material.uniforms.glowOpacity.value = nodeStyle.selectedGlowOpacity * parts.renderState.opacity;
     material.uniforms.squareShape.value = node.shape === "square" ? 1 : 0;
     this.setSelectedNodeGlowRadius(node, glow, nodeStyle.selectedGlowSpread);
+    glow.onBeforeRender = (renderer, _scene, camera) => {
+      renderer.getSize(this.nodeGlowViewportSize);
+      glow.getWorldPosition(this.nodeGlowWorldPosition);
+      const pixelsPerWorldUnit = getThreeDPixelsPerWorldUnit(
+        camera,
+        this.nodeGlowWorldPosition,
+        this.nodeGlowViewportSize.y,
+        this.nodeGlowViewPoint,
+      );
+      const response = getSelectedNodeGlowZoomResponse(
+        THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / pixelsPerWorldUnit,
+        SELECTED_GLOW_3D_ZOOM_EXPONENT,
+      );
+      this.setSelectedNodeGlowRadius(node, glow, nodeStyle.selectedGlowSpread * response);
+    };
     glow.visible = true;
   }
 

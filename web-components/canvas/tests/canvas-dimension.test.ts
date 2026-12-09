@@ -12,7 +12,7 @@ import {
 vi.mock("force-graph", async () => import("./mocks/force-graph"));
 vi.mock("3d-force-graph", async () => import("./mocks/3d-force-graph"));
 
-import { Box3, BoxGeometry, DoubleSide, Group, InstancedMesh, Line, LineBasicMaterial, LineSegments, Matrix4, MOUSE, Mesh, MeshBasicMaterial, Object3D, OrthographicCamera, PerspectiveCamera, QuadraticBezierCurve3, Raycaster, ShaderMaterial, SphereGeometry, Sprite, Vector2, Vector3, type BufferGeometry, type MeshLambertMaterial, type SpriteMaterial } from "three";
+import { Box3, BoxGeometry, DoubleSide, Group, InstancedMesh, Line, LineBasicMaterial, LineSegments, Matrix4, MOUSE, Mesh, MeshBasicMaterial, Object3D, OrthographicCamera, PerspectiveCamera, QuadraticBezierCurve3, Raycaster, ShaderMaterial, SphereGeometry, Sprite, Vector2, Vector3, type BufferGeometry, type MeshLambertMaterial, type SpriteMaterial, type WebGLRenderer } from "three";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import { LinkShaft } from "../src/link-shaft";
 import "../src/canvas";
@@ -1363,6 +1363,48 @@ describe("3D scene objects", () => {
       perspectiveRatios[1],
       3,
     );
+  });
+
+  it("caps the selected 3D node halo spread at 2x for far zoom", async () => {
+    const canvas = await canvasIn3D();
+    const node = canvas.getGraphData().nodes[0];
+    node.size = 18;
+    canvas.setConfig({
+      isNodeSelected: current => current.id === node.id,
+      nodeStyle: { selectedGlowSpread: 10 },
+    });
+
+    const { body, selectedGlow } = nodeObject(canvas, node.id);
+    expect(selectedGlow).toBeDefined();
+    if (!selectedGlow) return;
+    const renderer = {
+      getSize: (target: Vector2) => target.set(800, 600),
+    } as WebGLRenderer;
+    const graph = last3D();
+    const renderAtDepth = (depth: number) => {
+      const camera = new PerspectiveCamera(60, 800 / 600, 0.1, 200_000);
+      camera.position.set(0, 0, depth);
+      camera.lookAt(0, 0, 0);
+      camera.updateMatrixWorld(true);
+      selectedGlow.onBeforeRender(
+        renderer,
+        graph.sceneObject,
+        camera,
+        selectedGlow.geometry,
+        selectedGlow.material,
+        new Group(),
+      );
+      return selectedGlow.scale.x;
+    };
+
+    const referenceDepth = 600 / (2 * Math.tan(Math.PI / 6) * 1.566);
+    const reference = renderAtDepth(referenceDepth);
+    const far = renderAtDepth(100_000);
+    const close = renderAtDepth(10);
+    expect(reference).toBeCloseTo(51.26, 2);
+    expect(far).toBeCloseTo(78.76, 2);
+    expect(close).toBeCloseTo(reference, 2);
+    expect(body.scale.x).toBe(18);
   });
 
   it("uses a quadratic halo falloff and a separate border core for selected nodes", async () => {
