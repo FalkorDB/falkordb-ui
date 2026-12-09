@@ -12,7 +12,7 @@ import {
 vi.mock("force-graph", async () => import("./mocks/force-graph"));
 vi.mock("3d-force-graph", async () => import("./mocks/3d-force-graph"));
 
-import { Box3, BoxGeometry, DoubleSide, Group, InstancedMesh, Line, LineBasicMaterial, LineSegments, Matrix4, MOUSE, Mesh, MeshBasicMaterial, Object3D, QuadraticBezierCurve3, Raycaster, ShaderMaterial, SphereGeometry, Sprite, Vector2, Vector3, type BufferGeometry, type MeshLambertMaterial, type SpriteMaterial } from "three";
+import { Box3, BoxGeometry, DoubleSide, Group, InstancedMesh, Line, LineBasicMaterial, LineSegments, Matrix4, MOUSE, Mesh, MeshBasicMaterial, Object3D, OrthographicCamera, PerspectiveCamera, QuadraticBezierCurve3, Raycaster, Scene, ShaderMaterial, SphereGeometry, Sprite, Vector2, Vector3, type BufferGeometry, type MeshLambertMaterial, type SpriteMaterial, type WebGLRenderer } from "three";
 import { TrackballControls } from "three/examples/jsm/controls/TrackballControls.js";
 import { LinkShaft } from "../src/link-shaft";
 import "../src/canvas";
@@ -1304,6 +1304,78 @@ describe("3D scene objects", () => {
       .toHaveLength(2);
   });
 
+  it("scales the selected 3D node halo within bounded zoom response", async () => {
+    const canvas = await canvasIn3D();
+    const node = canvas.getGraphData().nodes[0];
+    node.size = 10;
+    canvas.setConfig({
+      isNodeSelected: current => current.id === node.id,
+      nodeStyle: { selectedGlowSpread: 10 },
+    });
+
+    const { body, selectedGlow } = nodeObject(canvas, node.id);
+    expect(selectedGlow).toBeDefined();
+    if (!selectedGlow) return;
+    const renderer = {
+      getSize: (target: Vector2) => target.set(800, 600),
+    } as WebGLRenderer;
+    const scene = new Scene();
+    const referencePixelsPerWorldUnit = 1.566;
+    const measureProjectedSpread = (camera: PerspectiveCamera | OrthographicCamera) => {
+      camera.updateMatrixWorld(true);
+      selectedGlow.onBeforeRender(
+        renderer,
+        scene,
+        camera,
+        selectedGlow.geometry,
+        selectedGlow.material,
+        selectedGlow.parent!,
+      );
+      const spreadInWorldUnits = (selectedGlow.scale.x / 1.1 - node.size * 1.2) / 1.25;
+      const pixelsPerWorldUnit = camera instanceof PerspectiveCamera
+        ? 600 * Math.abs(camera.projectionMatrix.elements[5]) / (2 * camera.position.distanceTo(new Vector3()))
+        : 600 * Math.abs(camera.projectionMatrix.elements[5]) / 2;
+      return spreadInWorldUnits * pixelsPerWorldUnit;
+    };
+
+    const perspective = new PerspectiveCamera(60, 800 / 600, 0.1, 100_000);
+    const referenceDepth = 600 * Math.abs(perspective.projectionMatrix.elements[5]) /
+      (2 * referencePixelsPerWorldUnit);
+    const perspectiveCases = [
+      { depth: 10_000, expectedResponse: 0.9 },
+      { depth: referenceDepth, expectedResponse: 1 },
+      { depth: 10, expectedResponse: 1.5 },
+    ];
+    for (const { depth, expectedResponse } of perspectiveCases) {
+      perspective.position.set(0, 0, depth);
+      perspective.lookAt(0, 0, 0);
+      perspective.updateMatrixWorld(true);
+      expect(measureProjectedSpread(perspective)).toBeCloseTo(
+        10 * referencePixelsPerWorldUnit * expectedResponse,
+        1,
+      );
+    }
+
+    const orthographic = new OrthographicCamera(-400, 400, 300, -300, 0.1, 10_000);
+    orthographic.position.set(0, 0, 1_000);
+    orthographic.lookAt(0, 0, 0);
+    for (const { zoom, expectedResponse } of [
+      { zoom: 0.01, expectedResponse: 0.9 },
+      { zoom: 1.566, expectedResponse: 1 },
+      { zoom: 100, expectedResponse: 1.5 },
+    ]) {
+      orthographic.zoom = zoom;
+      orthographic.updateProjectionMatrix();
+      orthographic.updateMatrixWorld(true);
+      expect(measureProjectedSpread(orthographic)).toBeCloseTo(
+        10 * referencePixelsPerWorldUnit * expectedResponse,
+        1,
+      );
+    }
+
+    expect(body.scale.x).toBe(10);
+  });
+
   it("uses a quadratic halo falloff and a separate border core for selected nodes", async () => {
     const canvas = await canvasIn3D();
     canvas.setConfig({ isNodeSelected: current => current.id === 1 });
@@ -1640,14 +1712,19 @@ describe("3D scene objects", () => {
     const canvas = await canvasIn3D();
     canvas.setConfig({
       isNodeSelected: () => true,
-      nodeStyle: { selectedGlowSpread: 200 },
+      nodeStyle: { selectedGlowSpread: 20 },
       largeGraph: { enabled: true, viewportPadding: 0 },
       threeD: { largeGraph: { maxLabeledElements: 0 } },
+    });
+    canvas.threeD.setCameraState({
+      position: { x: 0, y: 0, z: 5_000 },
+      target: { x: 0, y: 0, z: 0 },
+      up: { x: 0, y: 1, z: 0 },
     });
     const node = canvas.getGraphData().nodes[0];
     const camera = last3D().cameraObject;
     const halfWidth = camera.position.z * Math.tan(camera.fov * Math.PI / 360) * camera.aspect;
-    Object.assign(node, { x: halfWidth + 235, y: 0, z: 0 });
+    Object.assign(node, { x: halfWidth + 100, y: 0, z: 0 });
 
     const root = nodeObject(canvas, 1).body.parent as Group;
     root.position.set(node.x!, 0, node.z ?? 0);
