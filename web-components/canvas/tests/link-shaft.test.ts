@@ -118,6 +118,60 @@ describe("3D edge shaft", () => {
     }
   });
 
+  it("keeps projected glow spread even through a depth-varying straight link", () => {
+    const pathStart = new THREE.Vector3(-300, -150, -400);
+    const pathEnd = new THREE.Vector3(300, 150, 500);
+    const camera = new THREE.PerspectiveCamera(60, 800 / 600, 0.1, 100_000);
+    camera.position.set(0, 0, 600);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld(true);
+
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
+    shaft.update(pathStart, pathEnd, null, 10, 20);
+    updateGlowForCamera(shaft, camera, createTestRenderer());
+
+    const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const positions = glow.geometry.getAttribute("position");
+    const centers = glow.geometry.getAttribute("ribbonCenter");
+    const sides = glow.geometry.getAttribute("ribbonSide");
+    const crossSections: Array<{ center: THREE.Vector3; outer: THREE.Vector3 }> = [];
+    for (let index = 0; index + 2 < positions.count; index += 3) {
+      if (sides.getX(index) !== -1 || sides.getX(index + 1) !== 0 || sides.getX(index + 2) !== 1) break;
+      crossSections.push({
+        center: new THREE.Vector3().fromBufferAttribute(centers, index + 1),
+        outer: new THREE.Vector3().fromBufferAttribute(positions, index + 2),
+      });
+    }
+    if (crossSections.length < 2) throw new Error("Expected straight-link glow cross sections.");
+
+    const measureSpreadAtProgress = (progress: number) => {
+      const sample = progress * (crossSections.length - 1);
+      const lower = Math.floor(sample);
+      const upper = Math.min(lower + 1, crossSections.length - 1);
+      const ratio = sample - lower;
+      const center = crossSections[lower].center.clone().lerp(crossSections[upper].center, ratio)
+        .applyMatrix4(glow.matrixWorld);
+      const outer = crossSections[lower].outer.clone().lerp(crossSections[upper].outer, ratio)
+        .applyMatrix4(glow.matrixWorld);
+      const projectedCenter = center.clone().project(camera);
+      const projectedOuter = outer.clone().project(camera);
+      const projectedRadius = Math.hypot(
+        (projectedOuter.x - projectedCenter.x) * 400,
+        (projectedOuter.y - projectedCenter.y) * 300,
+      );
+      const viewDepth = -center.clone().applyMatrix4(camera.matrixWorldInverse).z;
+      const pixelsPerWorldUnit = 600 * Math.abs(camera.projectionMatrix.elements[5]) / (2 * viewDepth);
+      return projectedRadius - pixelsPerWorldUnit;
+    };
+
+    const spreads = [0.1, 0.5, 0.9].map(measureSpreadAtProgress);
+    const maximum = Math.max(...spreads);
+    const minimum = Math.min(...spreads);
+    expect(maximum - minimum).toBeLessThanOrEqual(maximum * 0.05);
+    shaft.dispose();
+  });
+
   it("updates projected glow after projection or viewport changes without replacing geometry", () => {
     const referenceDepth = 600 / (2 * Math.tan(Math.PI / 6) * glowReferencePixelsPerWorldUnit);
     const camera = new THREE.PerspectiveCamera(60, 800 / 600, 0.1, 100_000);

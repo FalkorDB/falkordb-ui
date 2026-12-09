@@ -351,7 +351,7 @@ export class LinkShaft extends THREE.Group {
 
   private createSolidGlowGeometry() {
     const shaftCurve = new TrimmedCurve(this.lastPath!, this.glowStart, this.glowShaftEnd);
-    const sampleCount = this.lastCurved ? 31 : 2;
+    const sampleCount = this.lastCurved ? 31 : 17;
     const points = Array.from({ length: sampleCount }, (_, index) =>
       shaftCurve.getPointAt(index / (sampleCount - 1)));
     return this.createRibbonGeometry([{
