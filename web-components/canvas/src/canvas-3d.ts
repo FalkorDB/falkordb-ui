@@ -19,6 +19,7 @@ import {
   LINK_WIDTH,
   SELECTED_LINK_WIDTH_SCALE,
   SELECTED_GLOW_3D_ZOOM_EXPONENT,
+  SELECTED_NODE_GLOW_MAX_RESPONSE,
   THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT,
   getContrastTextColor,
   getNodeDisplayText,
@@ -333,7 +334,7 @@ export class Graph3D {
     const { selectedGlowSpread, selectedGlowOpacity, expansionGlow } = this.host.config.nodeStyle;
     const selectedNodeRadius = getSelectedNodeOutlineRadius(
       node.size,
-      selectedGlowSpread * 2,
+      selectedGlowSpread * SELECTED_NODE_GLOW_MAX_RESPONSE,
       selectedGlowOpacity,
     );
     const expansionTime = node.expand?.[1];

@@ -58,6 +58,7 @@ export const SELECTED_GLOW_MAX_RESPONSE = 1.5;
 export const SELECTED_LINK_GLOW_REFERENCE_ZOOM = 1.43;
 export const SELECTED_GLOW_2D_ZOOM_EXPONENT = 0.25;
 export const SELECTED_GLOW_3D_ZOOM_EXPONENT = 0.15;
+export const SELECTED_NODE_GLOW_MAX_RESPONSE = 4;
 /** Default link label font size (world units — scales with zoom) */
 export const LINK_FONT_SIZE = 6;
 /** Default link arrowhead length (world units — scales with zoom) */
@@ -72,7 +73,7 @@ export function getSelectedGlowZoomResponse(zoomRatio: number, exponent: number)
 }
 
 export function getSelectedNodeGlowZoomResponse(zoomRatio: number, exponent: number): number {
-  return Math.min(2, Math.max(1, zoomRatio ** exponent));
+  return Math.min(SELECTED_NODE_GLOW_MAX_RESPONSE, Math.max(1, zoomRatio ** exponent));
 }
 
 export function getSelectedNodeOutlineRadius(

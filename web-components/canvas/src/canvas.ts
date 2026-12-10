@@ -41,6 +41,7 @@ import {
   getSelectedNodeGlowZoomResponse,
   SELECTED_LINK_GLOW_REFERENCE_ZOOM,
   SELECTED_GLOW_2D_ZOOM_EXPONENT,
+  SELECTED_NODE_GLOW_MAX_RESPONSE,
   SELECTED_LINK_WIDTH_SCALE,
   THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT,
   NODE_SIZE,
@@ -2029,7 +2030,11 @@ class FalkorDBCanvas extends HTMLElement {
       && selectedGlowSpread > 0
       && selectedGlowOpacity > 0;
     const selectedGlowRadius = hasSelectedGlow
-      ? getSelectedNodeOutlineRadius(node.size, selectedGlowSpread * 2, selectedGlowOpacity)
+      ? getSelectedNodeOutlineRadius(
+        node.size,
+        selectedGlowSpread * SELECTED_NODE_GLOW_MAX_RESPONSE,
+        selectedGlowOpacity,
+      )
       : 0;
     const renderRadius = Math.max(node.size + PADDING + spread, selectedGlowRadius);
     const x = node.x ?? 0;

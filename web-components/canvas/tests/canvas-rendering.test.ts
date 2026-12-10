@@ -307,7 +307,7 @@ describe("2D glow rendered pixels", () => {
     canvas.remove();
   });
 
-  it("selected-node halo far-zoom cap remains at 2x", () => {
+  it("selected-node halo grows farther at extreme zoom and caps at 4x", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       width: 800,
@@ -342,13 +342,20 @@ describe("2D glow rendered pixels", () => {
     const far = measureNormalizedHaloRadius(0.05, 90);
     expect(node.size).toBe(90);
     const farther = measureNormalizedHaloRadius(0.01, 450);
+    const capped = measureNormalizedHaloRadius(0.0001, 45_000);
+    const beyondCap = measureNormalizedHaloRadius(0.00001, 450_000);
     const close = measureNormalizedHaloRadius(4, 9);
     expect(far).toBeGreaterThan(reference * 1.4);
     expect(far).toBeLessThan(reference * 1.8);
-    expect(farther).toBeCloseTo(far, 0);
+    expect(farther).toBeGreaterThan(far * 1.2);
+    expect(farther).toBeLessThan(reference * 3.9);
+    expect(capped).toBeGreaterThan(farther);
+    expect(capped).toBeLessThan(reference * 4);
+    expect(beyondCap).toBeCloseTo(capped, 0);
     expect(close).toBeCloseTo(reference, 1);
     expect(canvasUtils.getSelectedNodeGlowZoomResponse(1, 0.25)).toBe(1);
-    expect(canvasUtils.getSelectedNodeGlowZoomResponse(100, 0.25)).toBe(2);
+    expect(canvasUtils.getSelectedNodeGlowZoomResponse(10_000, 0.25)).toBe(4);
+    expect(canvasUtils.getSelectedNodeGlowZoomResponse(1_000_000, 0.25)).toBe(4);
     expect(node.size).toBe(9);
     canvas.remove();
   });

@@ -226,7 +226,7 @@ remain shared.
 | `twoD.nodeStyle.captionGap` | `1` | Non-negative, finite gap in world units from the node border to an outside caption in 2D. Invalid values throw `RangeError` |
 | `nodeStyle.selectedGlowColor` | `[59, 130, 246]` | Persistent selected-node halo color as `[r, g, b]` |
 | `nodeStyle.selectedGlowOpacity` | `0.8` | Persistent selected-node halo opacity (0–1) |
-| `nodeStyle.selectedGlowSpread` | `12` | Selected-node halo spread at the default node size (9); scales proportionally with node size in both renderers, with far-zoom growth capped at 2× |
+| `nodeStyle.selectedGlowSpread` | `12` | Selected-node halo spread at the default node size (9); scales proportionally with node size in both renderers, with far-zoom growth capped at 4× |
 | `nodeStyle.expansionGlow.color` | `[255, 234, 167]` | Expansion/collapse pulse color as `[r, g, b]` |
 | `nodeStyle.expansionGlow.opacity` | `0.9` | Expansion/collapse pulse peak opacity (0–1) |
 | `nodeStyle.expansionGlow.spread` | `10` | Expansion/collapse pulse spread in 3D world units, projected to the 2D screen at the current zoom |
@@ -235,7 +235,8 @@ remain shared.
 
 The selected-node halo is hidden while an expansion/collapse pulse is active
 and returns after the pulse expires; the node's selected border remains visible.
-Node halo spread scales with node size and graph zoom in both renderers. 2D
+Node halo spread scales with node size and graph zoom in both renderers, with
+far-zoom growth capped at 4× the configured spread. 2D
 node, link, and arrow halos use gradients calibrated to the default 3D camera
 view, with a matching quadratic falloff. In 3D, perspective and camera distance
 naturally change their projected screen size.

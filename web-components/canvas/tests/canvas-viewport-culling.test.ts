@@ -607,7 +607,7 @@ describe("low-zoom draw skipping", () => {
     resetForceGraphMockState();
   });
 
-  it("selected node halo culling uses the 2x far-zoom bound in 2D", () => {
+  it("retains the maximum 4x selected-node halo in 2D culling", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       width: 800,
@@ -622,10 +622,10 @@ describe("low-zoom draw skipping", () => {
     });
 
     const node = canvas.getGraphData().nodes[0];
-    node.x = 8_080;
+    node.x = 4_000_200;
     node.y = 0;
     node.size = 9;
-    triggerZoom({ k: 0.05, x: 0, y: 0 });
+    triggerZoom({ k: 0.0001, x: 0, y: 0 });
 
     const ctx = createCtxSpy();
     getLastInstance().callbacks.nodeCanvasObject!(node, ctx);
@@ -641,7 +641,7 @@ describe("low-zoom draw skipping", () => {
       vi.restoreAllMocks();
     });
 
-    it("selected node halo culling uses the 2x far-zoom bound", async () => {
+    it("retains the maximum 4x selected-node halo in 3D culling", async () => {
       const canvas = createCanvas();
       canvas.setConfig({
         width: 1000,
@@ -658,10 +658,10 @@ describe("low-zoom draw skipping", () => {
 
       const graph = forceGraph3DMockState.lastInstance!;
       const node = canvas.getGraphData().nodes[0];
-      Object.assign(node, { x: 690, y: 0, z: 0 });
+      Object.assign(node, { x: 750, y: 0, z: 0 });
       const nodeFactory = graph.callback("nodeThreeObject") as (current: GraphNode) => Object3D;
       const object = nodeFactory(node);
-      object.position.set(690, 0, 0);
+      object.position.set(750, 0, 0);
       Object.assign(object, { __graphObjType: "node", __data: node });
       graph.sceneObject.add(object);
       graph.controlsChanged();

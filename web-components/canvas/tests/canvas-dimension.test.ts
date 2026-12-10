@@ -1365,7 +1365,7 @@ describe("3D scene objects", () => {
     );
   });
 
-  it("caps the selected 3D node halo spread at 2x for far zoom", async () => {
+  it("caps 3D selected-node glow response at 4x", async () => {
     const canvas = await canvasIn3D();
     const node = canvas.getGraphData().nodes[0];
     node.size = 18;
@@ -1382,7 +1382,7 @@ describe("3D scene objects", () => {
     } as WebGLRenderer;
     const graph = last3D();
     const renderAtDepth = (depth: number) => {
-      const camera = new PerspectiveCamera(60, 800 / 600, 0.1, 200_000);
+      const camera = new PerspectiveCamera(60, 800 / 600, 0.1, 2_000_000_000);
       camera.position.set(0, 0, depth);
       camera.lookAt(0, 0, 0);
       camera.updateMatrixWorld(true);
@@ -1399,10 +1399,15 @@ describe("3D scene objects", () => {
 
     const referenceDepth = 600 / (2 * Math.tan(Math.PI / 6) * 1.566);
     const reference = renderAtDepth(referenceDepth);
-    const far = renderAtDepth(100_000);
+    const intermediate = renderAtDepth(10_000);
+    const far = renderAtDepth(100_000_000);
+    const beyondCap = renderAtDepth(1_000_000_000);
     const close = renderAtDepth(10);
     expect(reference).toBeCloseTo(51.26, 2);
-    expect(far).toBeCloseTo(78.76, 2);
+    expect(intermediate).toBeGreaterThan(reference);
+    expect(intermediate).toBeLessThan(133.76);
+    expect(far).toBeCloseTo(133.76, 2);
+    expect(beyondCap).toBeCloseTo(far, 2);
     expect(close).toBeCloseTo(reference, 2);
     expect(body.scale.x).toBe(18);
   });
