@@ -31,6 +31,7 @@
 ### Task 1: Bound far-zoom node halos
 
 **Files:**
+
 - Modify: `web-components/canvas/src/canvas-utils.ts`
 - Modify: `web-components/canvas/src/three-d-glow-utils.ts`
 - Modify: `web-components/canvas/src/canvas.ts`
@@ -40,6 +41,7 @@
 - Test: `web-components/canvas/tests/canvas-viewport-culling.test.ts`
 
 **Interfaces:**
+
 - Produce `getSelectedNodeGlowZoomResponse(zoomRatio: number, exponent: number): number` in `canvas-utils.ts`; clamp its result to `[1, 2]`.
 - Produce `getThreeDPixelsPerWorldUnit(camera: THREE.Camera, worldPoint: THREE.Vector3, viewportHeight: number, viewPoint: THREE.Vector3): number` in `three-d-glow-utils.ts`; reuse it in the existing 3D link-spread helper.
 - In 2D, pass `selectedGlowSpread * response` to `getSelectedNodeOutlineRadius`, where `zoomRatio = SELECTED_LINK_GLOW_REFERENCE_ZOOM / globalScale` and the existing 2D exponent is used.
@@ -65,11 +67,13 @@ Expected: PASS with no change to node bodies or expansion glow.
 ### Task 2: Limit 2D link glow by path length
 
 **Files:**
+
 - Modify: `web-components/canvas/src/canvas.ts`
 - Modify: `web-components/canvas/README.md`
 - Test: `web-components/canvas/tests/canvas-rendering.test.ts`
 
 **Interfaces:**
+
 - Keep the existing zoom response helper and `getTwoDSelectedLinkGlowSpread`; add the visible drawable path length as an input to the spread calculation.
 - Cap the effective 2D spread at `0.1 * drawablePathLength` in graph units. This is equivalent to a maximum spread diameter of 20% of the projected path length.
 - Apply the same capped spread to the shaft and arrow; keep the 3D configured link spread unchanged.
@@ -92,10 +96,12 @@ Expected: PASS; short links stay rounded rather than diamond-shaped, and ordinar
 ### Task 3: Preserve 3D straight-link glow through depth
 
 **Files:**
+
 - Modify: `web-components/canvas/src/link-shaft.ts`
 - Test: `web-components/canvas/tests/link-shaft.test.ts`
 
 **Interfaces:**
+
 - Keep camera-specific spread correction in `updateRibbonPositions`.
 - Sample straight shaft glow paths at 17 points instead of two; keep curved paths at 31 points and preserve arrow sampling.
 
@@ -116,6 +122,7 @@ Expected: PASS with even interior width and unchanged geometry reuse.
 ### Task 4: Verify and update PR #45
 
 **Files:**
+
 - No additional source files.
 
 - [ ] **Step 1: Run the complete Canvas test suite.**
