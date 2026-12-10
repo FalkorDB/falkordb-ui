@@ -2,23 +2,29 @@ import ForceGraph from "force-graph";
 import * as d3 from "d3";
 import {
   CanvasDimension,
+  CanvasConfig,
   Data,
-  ForceGraphInstance,
+  TwoDGraphInstance,
+  ThreeDGraphInstance,
   GraphData,
   GraphLink,
   GraphNode,
-  ForceGraphConfig,
   LayoutMode,
   LayoutOptions,
-  ViewportState,
+  TwoDViewportState,
+  CameraState,
+  ThreeDCullingStats,
   Transform,
   CanvasRenderMode,
-  InternalForceGraphConfig,
-  NodeStyleConfig,
-  LinkStyleConfig,
+  InternalCanvasConfig,
+  InternalNodeStyleConfig,
+  TwoDNodeStyleConfig,
+  InternalLinkStyleConfig,
   SimulationConfig,
   InteractionConfig,
+  TwoDInteractionConfig,
   LargeGraphConfig,
+  ThreeDLargeGraphConfig,
 } from "./canvas-types.js";
 import {
   dataToGraphData,
@@ -31,7 +37,17 @@ import {
   LINK_DISTANCE,
   LINK_FONT_SIZE,
   LINK_WIDTH,
+  getSelectedGlowZoomResponse,
+  getSelectedNodeGlowZoomResponse,
+  SELECTED_LINK_GLOW_REFERENCE_ZOOM,
+  SELECTED_GLOW_2D_ZOOM_EXPONENT,
+  SELECTED_NODE_GLOW_MAX_RESPONSE,
+  SELECTED_LINK_WIDTH_SCALE,
+  THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT,
+  NODE_SIZE,
   normalizeCaptionsKeys,
+  getSelectedNodeOutlineRadius,
+  getNodeOutlineRadius,
   wrapTextForCircularNode,
   wrapVisibleLinks,
 } from "./canvas-utils.js";
@@ -42,30 +58,187 @@ import type { Graph3D } from "./canvas-3d.js";
 
 const PADDING = 2;
 
+function getTwoDSelectedLinkGlowSpread(
+  spread: number,
+  globalScale: number,
+  drawablePathLength: number,
+) {
+  const unitsToGraph = THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / globalScale;
+  const zoomResponse = getSelectedGlowZoomResponse(
+    globalScale / SELECTED_LINK_GLOW_REFERENCE_ZOOM,
+    SELECTED_GLOW_2D_ZOOM_EXPONENT,
+  );
+  return Math.min(spread * unitsToGraph * zoomResponse, drawablePathLength * 0.1);
+}
+
+function getTwoDSelectedNodeGlowSpread(spread: number, globalScale: number) {
+  return spread * getSelectedNodeGlowZoomResponse(
+    SELECTED_LINK_GLOW_REFERENCE_ZOOM / globalScale,
+    SELECTED_GLOW_2D_ZOOM_EXPONENT,
+  );
+}
+
+function cloneCameraState(state: CameraState): CameraState {
+  return {
+    position: { ...state.position },
+    target: { ...state.target },
+    up: { ...state.up },
+  };
+}
+
+function rejectFlatTwoDConfig(config: Partial<CanvasConfig>) {
+  const movedOptions = [
+    ["linkLineDash", "twoD.linkLineDash"],
+    ["node", "twoD.node"],
+    ["link", "twoD.link"],
+  ] as const;
+  for (const [option, destination] of movedOptions) {
+    if (Object.prototype.hasOwnProperty.call(config, option)) {
+      throw new TypeError(`Configuration option "${option}" has moved to "${destination}".`);
+    }
+  }
+
+  if (config.twoD && Object.prototype.hasOwnProperty.call(config.twoD, "largeGraph")) {
+    throw new TypeError('Configuration option "twoD.largeGraph" has moved to "largeGraph".');
+  }
+  const sharedLargeGraphOptions = [
+    "enabled",
+    "viewportPadding",
+    "lowZoomThreshold",
+    "skipLabelsAtLowZoom",
+    "skipArrowsAtLowZoom",
+    "skipLinkLabelsAtLowZoom",
+  ];
+  for (const option of sharedLargeGraphOptions) {
+    if (config.threeD?.largeGraph && Object.prototype.hasOwnProperty.call(config.threeD.largeGraph, option)) {
+      throw new TypeError(`Configuration option "threeD.largeGraph.${option}" has moved to "largeGraph.${option}".`);
+    }
+  }
+
+  const rejectMovedSubOptions = (
+    section: "nodeStyle" | "linkStyle" | "interaction",
+    values: object | undefined,
+    options: readonly string[],
+  ) => {
+    if (!values) return;
+    for (const option of options) {
+      if (Object.prototype.hasOwnProperty.call(values, option)) {
+        throw new TypeError(`Configuration option "${section}.${option}" has moved to "twoD.${section}.${option}".`);
+      }
+    }
+  };
+  rejectMovedSubOptions("nodeStyle", config.nodeStyle, [
+    "fontSize",
+    "textFillRatio",
+  ]);
+  const removedGlowOptions: Record<string, string> = {
+    glowDuration: "nodeStyle.expansionGlow.duration",
+    glowSpread: "nodeStyle.selectedGlowSpread and nodeStyle.expansionGlow.spread",
+    expansionGlowSpreadScale: "nodeStyle.expansionGlow.spreadScale",
+    glowColor: "nodeStyle.expansionGlow.color",
+    glowMaxOpacity: "nodeStyle.selectedGlowOpacity and nodeStyle.expansionGlow.opacity",
+    glowSteps: "the single-glow renderer has no configurable ring count",
+  };
+  const rejectRemovedGlowOptions = (
+    section: "nodeStyle" | "twoD.nodeStyle",
+    values: object | undefined,
+  ) => {
+    if (!values) return;
+    for (const [option, replacement] of Object.entries(removedGlowOptions)) {
+      if (Object.prototype.hasOwnProperty.call(values, option)) {
+        throw new TypeError(
+          `Configuration option "${section}.${option}" was removed; use ${replacement}.`,
+        );
+      }
+    }
+  };
+  rejectRemovedGlowOptions("nodeStyle", config.nodeStyle);
+  rejectRemovedGlowOptions("twoD.nodeStyle", config.twoD?.nodeStyle);
+  if (config.twoD?.nodeStyle) {
+    for (const option of ["captionFontSize"]) {
+      if (Object.prototype.hasOwnProperty.call(config.twoD.nodeStyle, option)) {
+        throw new TypeError(`Configuration option "twoD.nodeStyle.${option}" has moved to "nodeStyle.${option}".`);
+      }
+    }
+    for (const option of ["strokeWidthSelected", "strokeWidthUnselected"]) {
+      if (Object.prototype.hasOwnProperty.call(config.twoD.nodeStyle, option)) {
+        throw new TypeError(`Configuration option "twoD.nodeStyle.${option}" has moved to "nodeStyle.${option}".`);
+      }
+    }
+  }
+  rejectMovedSubOptions("linkStyle", config.linkStyle, [
+    "arrowWidthRatio",
+    "arrowNotchRatio",
+    "selfLoopCurveFactor",
+    "parallelEdgeCurveMultiplier",
+    "labelBackgroundPadding",
+  ]);
+  if (config.twoD?.linkStyle && Object.prototype.hasOwnProperty.call(config.twoD.linkStyle, "edgeGap")) {
+    throw new TypeError('Configuration option "twoD.linkStyle.edgeGap" has moved to "linkStyle.edgeGap".');
+  }
+  rejectMovedSubOptions("interaction", config.interaction, [
+    "zoomToFitDelay",
+    "linkHitWidth",
+  ]);
+}
+
 /** Selected links are drawn this many times wider, with a proportionally larger arrowhead. */
 const LINK_SELECTED_SCALE = 2;
 
-// ─── Default Sub-Configs ───────────────────────────────────────────────────────
-
-const DEFAULT_NODE_STYLE: Required<NodeStyleConfig> = {
-  fontFamily: 'SofiaSans',
-  fontWeightUnselected: 400,
-  fontWeightSelected: 700,
-  fontSize: 2,
-  textFillRatio: 0.85,
-  strokeWidthSelected: 1,
-  strokeWidthUnselected: 0.5,
-  glowDuration: 10000,
-  glowSpread: 12,
-  glowSteps: 16,
-  glowColor: [59, 130, 246],
-  glowMaxOpacity: 0.6,
+type LinkArrow = {
+  tipX: number;
+  tipY: number;
+  nx: number;
+  ny: number;
+  arrowLen: number;
+  arrowHalfWidth: number;
 };
 
-const DEFAULT_LINK_STYLE: Required<LinkStyleConfig> = {
+type LinkGlowPoint = { x: number; y: number };
+
+type LinkGlowPath =
+  | { kind: "quadratic"; start: LinkGlowPoint; control: LinkGlowPoint; end: LinkGlowPoint }
+  | {
+    kind: "cubic";
+    start: LinkGlowPoint;
+    control1: LinkGlowPoint;
+    control2: LinkGlowPoint;
+    end: LinkGlowPoint;
+  };
+
+// ─── Default Sub-Configs ───────────────────────────────────────────────────────
+
+const DEFAULT_NODE_STYLE: InternalNodeStyleConfig = {
   fontFamily: 'SofiaSans',
+  captionFontSize: 6,
   fontWeightUnselected: 400,
   fontWeightSelected: 700,
+  fontSize: 6,
+  textFillRatio: 0.85,
+  captionPosition: 'above',
+  captionGap: 1,
+  strokeWidthSelected: 1,
+  strokeWidthUnselected: 0.5,
+  selectedGlowColor: [59, 130, 246],
+  selectedGlowOpacity: 0.8,
+  selectedGlowSpread: 12,
+  expansionGlow: {
+    color: [255, 234, 167],
+    opacity: 0.9,
+    spread: 10,
+    spreadScale: 0.9,
+    duration: 10000,
+  },
+};
+
+const DEFAULT_LINK_STYLE: InternalLinkStyleConfig = {
+  fontFamily: 'SofiaSans',
+  fontSize: LINK_FONT_SIZE,
+  fontWeightUnselected: 400,
+  fontWeightSelected: 700,
+  selectedGlowColor: [59, 130, 246],
+  selectedGlowOpacity: 0.8,
+  selectedGlowSpread: 6,
   arrowWidthRatio: 1.6,
   arrowNotchRatio: 0.2,
   selfLoopCurveFactor: 11.67,
@@ -85,7 +258,7 @@ const DEFAULT_SIMULATION: Required<SimulationConfig> = {
   disableCollisionAbove: 0,
 };
 
-const DEFAULT_INTERACTION: Required<InteractionConfig> = {
+const DEFAULT_INTERACTION: Required<InteractionConfig & TwoDInteractionConfig> = {
   tooltipFontSize: 12,
   tooltipPadding: '4px 8px',
   tooltipBorderRadius: '4px',
@@ -104,6 +277,10 @@ const DEFAULT_LARGE_GRAPH: Required<LargeGraphConfig> = {
   skipLabelsAtLowZoom: true,
   skipArrowsAtLowZoom: true,
   skipLinkLabelsAtLowZoom: true,
+};
+
+const DEFAULT_THREE_D_LARGE_GRAPH: Required<ThreeDLargeGraphConfig> = {
+  maxLabeledElements: 1000,
   nodeInstancing: true,
 };
 
@@ -111,7 +288,7 @@ const DEFAULT_LARGE_GRAPH: Required<LargeGraphConfig> = {
 type Node3D = GraphNode & { z?: number; vz?: number; fz?: number };
 
 /** Axis-aligned bounding box in world-space coordinates. */
-export type WorldBounds = {
+export type TwoDWorldBounds = {
   minX: number;
   maxX: number;
   minY: number;
@@ -169,17 +346,19 @@ function createStyles(backgroundColor: string, foregroundColor: string, interact
  * ```
  */
 class FalkorDBCanvas extends HTMLElement {
-  private graph: ForceGraphInstance;
+  private graph: TwoDGraphInstance | undefined;
 
   /** The 3D renderer, set while the graph is shown in 3D (when `graph` is unset). */
   private graph3d: Graph3D | null = null;
 
-  /**
-   * The 2D viewport as it was when the element was disconnected. Hosts read it
-   * while unmounting, after the element has left the page and its renderer has
-   * been dropped, to restore the view where the user left it.
-   */
-  private detachedViewport: ViewportState = undefined;
+  /** The 2D viewport as it was when its renderer was last unmounted. */
+  private detachedViewport: TwoDViewportState = undefined;
+
+  /** The 3D camera as it was when its renderer was last unmounted. */
+  private detachedCameraState: CameraState | undefined;
+
+  /** The mode that was active when the element was disconnected, if any. */
+  private detachedDimension: CanvasDimension | undefined;
 
   /** Bumped by each setDimension call, so a 3D load that was overtaken is dropped. */
   private dimensionRequest = 0;
@@ -211,7 +390,7 @@ class FalkorDBCanvas extends HTMLElement {
 
   private debugEnabled: boolean = false;
 
-  private config: InternalForceGraphConfig = {
+  private config: InternalCanvasConfig = {
     // ─── Dimensions & Colors ─────────────────────────────────────────────────
     backgroundColor: DEFAULT_CANVAS_BACKGROUND,
     foregroundColor: DEFAULT_CANVAS_FOREGROUND,
@@ -222,18 +401,60 @@ class FalkorDBCanvas extends HTMLElement {
     layoutOptions: {},
 
     // ─── Style Sub-Configs ───────────────────────────────────────────────────
-    nodeStyle: { ...DEFAULT_NODE_STYLE },
+    nodeStyle: {
+      ...DEFAULT_NODE_STYLE,
+      expansionGlow: { ...DEFAULT_NODE_STYLE.expansionGlow },
+    },
     linkStyle: { ...DEFAULT_LINK_STYLE },
     simulation: { ...DEFAULT_SIMULATION },
     interaction: { ...DEFAULT_INTERACTION },
     largeGraph: { ...DEFAULT_LARGE_GRAPH },
+    modeConfig: {
+      twoD: {
+        nodeStyle: {
+          fontSize: DEFAULT_NODE_STYLE.fontSize,
+          textFillRatio: DEFAULT_NODE_STYLE.textFillRatio,
+          captionPosition: DEFAULT_NODE_STYLE.captionPosition,
+          captionGap: DEFAULT_NODE_STYLE.captionGap,
+        },
+        linkStyle: {
+          arrowWidthRatio: DEFAULT_LINK_STYLE.arrowWidthRatio,
+          arrowNotchRatio: DEFAULT_LINK_STYLE.arrowNotchRatio,
+          selfLoopCurveFactor: DEFAULT_LINK_STYLE.selfLoopCurveFactor,
+          parallelEdgeCurveMultiplier: DEFAULT_LINK_STYLE.parallelEdgeCurveMultiplier,
+          labelBackgroundPadding: DEFAULT_LINK_STYLE.labelBackgroundPadding,
+        },
+        interaction: {
+          zoomToFitDelay: DEFAULT_INTERACTION.zoomToFitDelay,
+          linkHitWidth: DEFAULT_INTERACTION.linkHitWidth,
+        },
+      },
+      threeD: {
+        largeGraph: { ...DEFAULT_THREE_D_LARGE_GRAPH },
+        linkWidth: 0,
+      },
+    },
 
     // ─── Display Options ─────────────────────────────────────────────────────
     captionsKeys: [],
     showPropertyKeyPrefix: false,
     pinOnDragEnd: false,
     dimmed: false,
-  } as InternalForceGraphConfig;
+  } as InternalCanvasConfig;
+
+  readonly twoD = {
+    getGraph: (): TwoDGraphInstance => this.require2DGraph(),
+    getViewport: (): TwoDViewportState => this.getTwoDViewport(),
+    setViewport: (viewport: TwoDViewportState): void => this.setTwoDViewport(viewport),
+    getCullingStats: () => this.getTwoDCullingStats(),
+  };
+
+  readonly threeD = {
+    getGraph: (): ThreeDGraphInstance => this.require3DGraph(),
+    getCameraState: (): CameraState => this.getThreeDCameraState(),
+    setCameraState: (state: CameraState): void => this.setThreeDCameraState(state),
+    getCullingStats: (): ThreeDCullingStats => this.require3DRenderer().getCullingStats(),
+  };
 
   private nodeMode: CanvasRenderMode = 'replace';
 
@@ -256,9 +477,21 @@ class FalkorDBCanvas extends HTMLElement {
     }
   > = new Map();
 
+  private outsideCaptionMetrics = new Map<number, {
+    text: string;
+    font: string;
+    align: CanvasTextAlign;
+    baseline: CanvasTextBaseline;
+    width: number;
+    height: number;
+  }>();
+
+  private cullingContext: CanvasRenderingContext2D | null = null;
+
   // Pending glow repaints, keyed by node, so a glowing node queues one timer
   // rather than one per frame.
   private glowRenderScheduled: Map<number, ReturnType<typeof setTimeout>> = new Map();
+  private autoFitTimers = new Set<ReturnType<typeof setTimeout>>();
 
   private relationshipsTextCache: Map<
     string,
@@ -273,7 +506,7 @@ class FalkorDBCanvas extends HTMLElement {
    * viewport.  Updated on every zoom/pan event and on resize.
    * `null` means culling is disabled or not yet computed.
    */
-  private cullingBounds: WorldBounds | null = null;
+  private cullingBounds: TwoDWorldBounds | null = null;
 
   /** Current zoom level, cached alongside cullingBounds. */
   private cullingZoom: number = 1;
@@ -287,6 +520,7 @@ class FalkorDBCanvas extends HTMLElement {
     // The font string is unchanged, so only an explicit clear picks up the
     // metrics of the face that just replaced the fallback.
     this.nodeTextLayout.clear();
+    this.outsideCaptionMetrics.clear();
     for (const node of this.data.nodes) {
       node.displayName = ["" , ""];
     }
@@ -326,6 +560,7 @@ class FalkorDBCanvas extends HTMLElement {
   }
 
   connectedCallback() {
+    this.detachedDimension = undefined;
     // Read mode attributes when element is connected to DOM
     const nodeModeAttr = this.getAttribute('node-mode');
     if (nodeModeAttr === 'before' || nodeModeAttr === 'after' || nodeModeAttr === 'replace') {
@@ -350,13 +585,14 @@ class FalkorDBCanvas extends HTMLElement {
 
   disconnectedCallback() {
     this.log('Component disconnected from DOM');
+    this.detachedDimension = this.graph3d ? "3d" : this.graph ? "2d" : undefined;
     document.fonts.removeEventListener("loadingdone", this.onFontsLoadingDone);
     this.clearGlowTimers();
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
     }
-    this.detachedViewport = this.getViewport();
+    if (this.graph) this.detachedViewport = this.getTwoDViewport();
     // Everything is dropped, so a reconnect renders afresh rather than next
     // to the old, full-height container.
     this.unmountRenderer();
@@ -367,66 +603,167 @@ class FalkorDBCanvas extends HTMLElement {
   /**
    * Update the canvas configuration. Accepts a partial config object —
    * only the provided fields are changed; others retain their current values.
-   * Nested objects (nodeStyle, linkStyle, simulation, interaction, largeGraph) are deep-merged.
+   * Shared settings stay at the top level; renderer-specific settings are
+   * deep-merged under `twoD` and `threeD`.
    * `captionsKeys` entries given as bare strings are normalized to `[key, false]` (fuzzy match).
    *
    * @param config - Partial configuration to apply
    */
-  setConfig(config: Partial<ForceGraphConfig>) {
+  setConfig(config: Partial<CanvasConfig>) {
+    rejectFlatTwoDConfig(config);
     this.log('Setting config:', config);
+
+    const captionGap = config.twoD?.nodeStyle?.captionGap;
+    if (captionGap !== undefined && (!Number.isFinite(captionGap) || captionGap < 0)) {
+      throw new RangeError('twoD.nodeStyle.captionGap must be a finite non-negative number');
+    }
+    const captionFontSize = config.nodeStyle?.captionFontSize;
+    if (captionFontSize !== undefined && (!Number.isFinite(captionFontSize) || captionFontSize <= 0)) {
+      throw new RangeError('nodeStyle.captionFontSize must be a finite positive number');
+    }
+    const selectedNodeGlowOpacity = config.nodeStyle?.selectedGlowOpacity;
+    if (selectedNodeGlowOpacity !== undefined
+      && (!Number.isFinite(selectedNodeGlowOpacity) || selectedNodeGlowOpacity < 0 || selectedNodeGlowOpacity > 1)) {
+      throw new RangeError('nodeStyle.selectedGlowOpacity must be a finite number between 0 and 1');
+    }
+    const selectedNodeGlowSpread = config.nodeStyle?.selectedGlowSpread;
+    if (selectedNodeGlowSpread !== undefined
+      && (!Number.isFinite(selectedNodeGlowSpread) || selectedNodeGlowSpread < 0)) {
+      throw new RangeError('nodeStyle.selectedGlowSpread must be a finite non-negative number');
+    }
+    const expansionGlow = config.nodeStyle?.expansionGlow;
+    const expansionGlowOpacity = expansionGlow?.opacity;
+    if (expansionGlowOpacity !== undefined
+      && (!Number.isFinite(expansionGlowOpacity) || expansionGlowOpacity < 0 || expansionGlowOpacity > 1)) {
+      throw new RangeError('nodeStyle.expansionGlow.opacity must be a finite number between 0 and 1');
+    }
+    const expansionGlowSpread = expansionGlow?.spread;
+    if (expansionGlowSpread !== undefined
+      && (!Number.isFinite(expansionGlowSpread) || expansionGlowSpread < 0)) {
+      throw new RangeError('nodeStyle.expansionGlow.spread must be a finite non-negative number');
+    }
+    const expansionGlowDuration = expansionGlow?.duration;
+    if (expansionGlowDuration !== undefined
+      && (!Number.isFinite(expansionGlowDuration) || expansionGlowDuration < 0)) {
+      throw new RangeError('nodeStyle.expansionGlow.duration must be a finite non-negative number');
+    }
+    const expansionGlowSpreadScale = expansionGlow?.spreadScale;
+    if (expansionGlowSpreadScale !== undefined
+      && (!Number.isFinite(expansionGlowSpreadScale) || expansionGlowSpreadScale < 0 || expansionGlowSpreadScale > 1)) {
+      throw new RangeError('nodeStyle.expansionGlow.spreadScale must be a finite number between 0 and 1');
+    }
+    const selectedGlowOpacity = config.linkStyle?.selectedGlowOpacity;
+    if (selectedGlowOpacity !== undefined
+      && (!Number.isFinite(selectedGlowOpacity) || selectedGlowOpacity < 0 || selectedGlowOpacity > 1)) {
+      throw new RangeError('linkStyle.selectedGlowOpacity must be a finite number between 0 and 1');
+    }
+    const selectedGlowSpread = config.linkStyle?.selectedGlowSpread;
+    if (selectedGlowSpread !== undefined && (!Number.isFinite(selectedGlowSpread) || selectedGlowSpread < 0)) {
+      throw new RangeError('linkStyle.selectedGlowSpread must be a finite non-negative number');
+    }
 
     const captionsKeys = config.captionsKeys
       ? normalizeCaptionsKeys(config.captionsKeys)
       : undefined;
+    const { twoD, threeD, nodeStyle, linkStyle, interaction, largeGraph, simulation, eventHandlers, layoutOptions, captionsKeys: _captionsKeys, dimension, ...scalarConfig } = config;
 
+    const merge = <T extends object>(target: T, value: Partial<T> | undefined): boolean => {
+      if (!value) return false;
+      Object.assign(target, value);
+      return true;
+    };
+
+    const { expansionGlow: nodeExpansionGlow, ...sharedNodeStyle } = nodeStyle ?? {};
+    const sharedNodeStyleFieldsChanged = Object.keys(sharedNodeStyle).length > 0
+      ? merge(this.config.nodeStyle, sharedNodeStyle)
+      : false;
+    const expansionGlowChanged = nodeExpansionGlow
+      ? merge(this.config.nodeStyle.expansionGlow, nodeExpansionGlow)
+      : false;
+    const sharedNodeStyleChanged = sharedNodeStyleFieldsChanged || expansionGlowChanged;
+    const twoDNodeStyleChanged = merge(this.config.modeConfig.twoD.nodeStyle, twoD?.nodeStyle);
+    if (twoD?.nodeStyle) Object.assign(this.config.nodeStyle, twoD.nodeStyle);
+
+    const sharedLinkStyleChanged = merge(this.config.linkStyle, linkStyle);
+    const twoDLinkStyleChanged = merge(this.config.modeConfig.twoD.linkStyle, twoD?.linkStyle);
+    if (twoD?.linkStyle) Object.assign(this.config.linkStyle, twoD.linkStyle);
+
+    const sharedInteractionChanged = merge(this.config.interaction, interaction);
+    merge(this.config.modeConfig.twoD.interaction, twoD?.interaction);
+    if (twoD?.interaction) Object.assign(this.config.interaction, twoD.interaction);
+
+    const largeGraphChanged = merge(this.config.largeGraph, largeGraph);
+    const simulationChanged = merge(this.config.simulation, simulation);
+    const eventHandlersChanged = merge(this.config.eventHandlers ??= {}, eventHandlers);
+    const threeDLargeGraphChanged = threeD?.largeGraph
+      ? merge(this.config.modeConfig.threeD.largeGraph, threeD.largeGraph)
+      : false;
+    let threeDVisualConfigChanged = false;
+    if (threeD && "nodeObject" in threeD) {
+      if (threeD.nodeObject !== this.config.modeConfig.threeD.nodeObject) threeDVisualConfigChanged = true;
+      this.config.modeConfig.threeD.nodeObject = threeD.nodeObject;
+    }
+    if (threeD && "linkObject" in threeD) {
+      if (threeD.linkObject !== this.config.modeConfig.threeD.linkObject) threeDVisualConfigChanged = true;
+      this.config.modeConfig.threeD.linkObject = threeD.linkObject;
+    }
+    if (threeD && "linkDashPattern" in threeD) {
+      if (threeD.linkDashPattern !== this.config.modeConfig.threeD.linkDashPattern) threeDVisualConfigChanged = true;
+      this.config.modeConfig.threeD.linkDashPattern = threeD.linkDashPattern;
+    }
+    if (threeD && "linkObjectPositionUpdate" in threeD) {
+      this.config.modeConfig.threeD.linkObjectPositionUpdate = threeD.linkObjectPositionUpdate;
+    }
+    if (threeD && "linkWidth" in threeD && threeD.linkWidth !== undefined) {
+      if (threeD.linkWidth !== this.config.modeConfig.threeD.linkWidth) threeDVisualConfigChanged = true;
+      this.config.modeConfig.threeD.linkWidth = threeD.linkWidth;
+    }
+    if (threeD && "linkWidthSelected" in threeD) {
+      if (threeD.linkWidthSelected !== this.config.modeConfig.threeD.linkWidthSelected) threeDVisualConfigChanged = true;
+      this.config.modeConfig.threeD.linkWidthSelected = threeD.linkWidthSelected;
+    }
+    if (twoD && "linkLineDash" in twoD) {
+      this.config.modeConfig.twoD.linkLineDash = twoD.linkLineDash;
+      this.config.linkLineDash = twoD.linkLineDash;
+    }
+    if (twoD && "node" in twoD) {
+      this.config.modeConfig.twoD.node = twoD.node;
+      this.config.node = twoD.node;
+    }
+    if (twoD && "link" in twoD) {
+      this.config.modeConfig.twoD.link = twoD.link;
+      this.config.link = twoD.link;
+    }
     // If captionsKeys or showPropertyKeyPrefix changed, invalidate cached display names and font sizes
     // so text is recomputed with the new keys on the next render.
     if ((captionsKeys && JSON.stringify(captionsKeys) !== JSON.stringify(this.config.captionsKeys))
       || (config.showPropertyKeyPrefix !== undefined && config.showPropertyKeyPrefix !== this.config.showPropertyKeyPrefix)) {
       this.nodeDisplayFontSize.clear();
       this.nodeTextLayout.clear();
+      this.outsideCaptionMetrics.clear();
       for (const node of this.data.nodes) {
         node.displayName = ["", ""];
       }
     }
 
-    // Deep-merge all nested object configs to preserve sibling fields on partial updates
-    const mergeTargets = [
-      ['largeGraph', config.largeGraph],
-      ['nodeStyle', config.nodeStyle],
-      ['linkStyle', config.linkStyle],
-      ['simulation', config.simulation],
-      ['interaction', config.interaction],
-      ['eventHandlers', config.eventHandlers],
-    ] as const;
-
-    for (const [key, value] of mergeTargets) {
-      if (value && typeof value === 'object') {
-        (this.config as any)[key] = { ...(this.config as any)[key], ...value };
-      }
-    }
-
-    // Shallow-assign top-level scalar/function fields (after deep-merge to avoid clobbering nested objects).
-    // `captionsKeys` is excluded so only the normalized tuples are ever written to the internal config.
-    // `dimension` is applied last, through setDimension, which needs to see the change.
-    const { largeGraph, nodeStyle, linkStyle, simulation, interaction, eventHandlers, layoutOptions, captionsKeys: _captionsKeys, dimension, ...scalarConfig } = config;
     Object.assign(this.config, scalarConfig);
 
     if (captionsKeys) {
       this.config.captionsKeys = captionsKeys;
     }
 
-    if (config.layoutOptions) {
-      const lo = config.layoutOptions;
+    if (layoutOptions) {
+      const lo = layoutOptions;
       if (lo.tree) this.config.layoutOptions.tree = { ...this.config.layoutOptions.tree, ...lo.tree };
       if (lo.radial) this.config.layoutOptions.radial = { ...this.config.layoutOptions.radial, ...lo.radial };
       if (lo.force) this.config.layoutOptions.force = { ...this.config.layoutOptions.force, ...lo.force };
     }
 
     // Clear cached font sizes and display names when node style changes so text gets recalculated
-    if (config.nodeStyle) {
+    if (sharedNodeStyleChanged || twoDNodeStyleChanged) {
       this.nodeDisplayFontSize.clear();
       this.nodeTextLayout.clear();
+      this.outsideCaptionMetrics.clear();
       for (const node of this.data.nodes) {
         node.displayName = ["", ""];
       }
@@ -436,20 +773,20 @@ class FalkorDBCanvas extends HTMLElement {
     }
 
     // Clear cached link label metrics when link style changes
-    if (config.linkStyle) {
+    if (sharedLinkStyleChanged || twoDLinkStyleChanged) {
       this.relationshipsTextCache.clear();
     }
 
     // Re-apply simulation forces when simulation config changes
-    if (config.simulation && this.graph) {
+    if (simulationChanged && this.graph) {
       this.setupForces();
     }
-    if ((config.simulation || config.layoutOptions) && this.graph3d) {
+    if ((simulationChanged || layoutOptions) && this.graph3d) {
       this.graph3d.setupForces();
     }
 
     // Recompute or clear culling bounds when largeGraph config changes.
-    if ('largeGraph' in config) {
+    if (largeGraphChanged) {
       if (this.config.largeGraph?.enabled) {
         this.recomputeCullingBoundsIfNeeded();
       } else {
@@ -458,7 +795,7 @@ class FalkorDBCanvas extends HTMLElement {
     }
 
     // Update event handlers if they were provided
-    if (config.eventHandlers) {
+    if (eventHandlersChanged) {
       this.log('Updating event handlers');
       this.updateEventHandlers();
     }
@@ -470,11 +807,21 @@ class FalkorDBCanvas extends HTMLElement {
     }
     if (config.backgroundColor && this.graph3d) {
       this.graph3d.setBackgroundColor(this.config.backgroundColor);
-    } else if ((config.nodeStyle || config.linkStyle || config.interaction) && this.graph3d) {
+    } else if (
+      (
+        sharedNodeStyleChanged
+        || sharedLinkStyleChanged
+        || sharedInteractionChanged
+        || largeGraphChanged
+        || threeDLargeGraphChanged
+        || threeDVisualConfigChanged
+      )
+      && this.graph3d
+    ) {
       // 3D captions are textures, drawn with these fonts and contrast settings.
       this.graph3d.rebuild();
     }
-    if (config.backgroundColor || config.foregroundColor || config.interaction) {
+    if (config.backgroundColor || config.foregroundColor || sharedInteractionChanged) {
       this.updateTooltipStyles();
     }
 
@@ -491,9 +838,37 @@ class FalkorDBCanvas extends HTMLElement {
     return this.config.dimension;
   }
 
+  private inactiveRendererError(required: "2D" | "3D"): Error {
+    const active = this.graph3d ? "3D" : this.graph ? "2D" : "uninitialized";
+    return new Error(`[FalkorDBCanvas] ${required} renderer is not active (current renderer: ${active})`);
+  }
+
+  private require2DGraph(): TwoDGraphInstance {
+    if (!this.graph) throw this.inactiveRendererError("2D");
+    return this.graph;
+  }
+
+  private require3DGraph(): ThreeDGraphInstance {
+    return this.require3DRenderer().graph;
+  }
+
+  private require3DRenderer(): Graph3D {
+    if (!this.graph3d) throw this.inactiveRendererError("3D");
+    return this.graph3d;
+  }
+
+  private getThreeDCameraState(): CameraState {
+    if (this.graph3d) return this.graph3d.getCameraState();
+    if (!this.container && this.detachedDimension === "3d" && this.detachedCameraState) {
+      return cloneCameraState(this.detachedCameraState);
+    }
+    throw this.inactiveRendererError("3D");
+  }
+
   /**
    * Show the graph flat in 2D or in 3D. Switching lays the graph out afresh
-   * in the new dimension and fits it to the view.
+   * and restores that renderer's saved view when available; otherwise it fits
+   * the graph to the view. A full setData replacement clears saved views.
    *
    * The 3D renderer (three.js) is downloaded the first time it is needed, so
    * the switch can take a moment; the returned promise settles once it is done,
@@ -546,6 +921,9 @@ class FalkorDBCanvas extends HTMLElement {
 
   /** Drop whichever renderer is mounted, leaving the container empty. */
   private unmountRenderer() {
+    this.clearAutoFitTimers();
+    if (this.graph) this.detachedViewport = this.getTwoDViewport();
+    if (this.graph3d) this.detachedCameraState = this.graph3d.getCameraState();
     if (this.graph) {
       this.graph._destructor();
       this.graph = undefined;
@@ -559,6 +937,7 @@ class FalkorDBCanvas extends HTMLElement {
     this.lastTransform = null;
     this.cullingBounds = null;
     this.cullingZoom = 1;
+    this.cullingContext = null;
   }
 
   private mount3D(Graph3DRenderer: typeof Graph3D) {
@@ -584,7 +963,9 @@ class FalkorDBCanvas extends HTMLElement {
     const { width, height } = this.container.getBoundingClientRect();
     if (width > 0 && height > 0) this.graph3d.setSize(width, height);
 
-    this.graph3d.applyLayout(true);
+    const cameraState = this.detachedCameraState;
+    this.graph3d.applyLayout(!cameraState);
+    if (cameraState) this.graph3d.setCameraState(cameraState);
   }
 
   private mount2D() {
@@ -600,7 +981,7 @@ class FalkorDBCanvas extends HTMLElement {
     const { width, height } = this.container.getBoundingClientRect();
     if (this.graph && width > 0 && height > 0) this.graph.width(width).height(height);
 
-    this.applyLayout();
+    this.applyLayout(!this.detachedViewport);
   }
 
   /**
@@ -823,7 +1204,7 @@ class FalkorDBCanvas extends HTMLElement {
 
     // Delay zoomToFit so force-graph renders the new positions first
     if (zoomToFit) {
-      setTimeout(() => this.zoomToFit(), this.config.interaction.zoomToFitDelay);
+      this.scheduleAutoFit(() => this.zoomToFit(), this.config.interaction.zoomToFitDelay);
     }
   }
 
@@ -844,13 +1225,17 @@ class FalkorDBCanvas extends HTMLElement {
    */
   setData(data: Data) {
     this.log('setData called with', data.nodes.length, 'nodes and', data.links.length, 'links');
+    const graphData = dataToGraphData(data, undefined, undefined, this.config.linkStyle.parallelEdgeCurveMultiplier);
+    this.detachedViewport = undefined;
+    this.detachedCameraState = undefined;
     // Convert data and apply circular layout to new nodes only
-    this.data = dataToGraphData(data, undefined, undefined, this.config.linkStyle.parallelEdgeCurveMultiplier);
+    this.data = graphData;
 
     // A full replacement can reuse node ids for different nodes, so drop
     // everything cached per id; pending glow repaints belong to the old graph.
     this.nodeDisplayFontSize.clear();
     this.nodeTextLayout.clear();
+    this.outsideCaptionMetrics.clear();
     this.clearGlowTimers();
 
     // Initialize graph if it hasn't been initialized yet
@@ -903,7 +1288,7 @@ class FalkorDBCanvas extends HTMLElement {
 
     // Auto zoom to fit (delay to let positions render)
     const nodeCount = this.data.nodes.length;
-    setTimeout(() => {
+    this.scheduleAutoFit(() => {
       this.zoomToFit(1);
       // For very small graphs the force simulation may push nodes far apart,
       // producing a near-zero zoom that makes them invisible.
@@ -918,17 +1303,19 @@ class FalkorDBCanvas extends HTMLElement {
 
   /**
    * Get the current viewport state (zoom level and center position).
-   * Returns undefined if the graph hasn't been initialized yet, or is shown in
-   * 3D. Once the element is disconnected, returns the 2D viewport it was left
-   * at (still undefined if it was left in 3D).
+   * While disconnected, returns the saved 2D viewport if the element was left
+   * in 2D. Throws while 3D is active or when no 2D viewport is available.
    */
-  getViewport(): ViewportState {
+  private getTwoDViewport(): TwoDViewportState {
     // Disconnected: the view as it was left. Otherwise, a 2D zoom-and-centre
     // does not describe a 3D camera.
     if (!this.graph) {
       // A copy, like the live path's fresh snapshot, so a caller adjusting it
       // cannot change what later reads return.
-      return this.container || !this.detachedViewport ? undefined : { ...this.detachedViewport };
+      if (!this.container && this.detachedDimension === "2d" && this.detachedViewport) {
+        return { ...this.detachedViewport };
+      }
+      throw this.inactiveRendererError("2D");
     }
 
     const { x: centerX, y: centerY } = this.graph.centerAt();
@@ -947,11 +1334,19 @@ class FalkorDBCanvas extends HTMLElement {
    * Ignored while the graph is shown in 3D.
    * @param viewport - The viewport state to restore
    */
-  setViewport(viewport: ViewportState) {
+  private setTwoDViewport(viewport: TwoDViewportState) {
     this.log('Setting viewport:', viewport);
-    if (!viewport || !this.graph) return;
-    this.graph.centerAt(viewport.centerX, viewport.centerY, 0);
-    this.graph.zoom(viewport.zoom, 0);
+    if (!viewport) return;
+    const graph = this.require2DGraph();
+    this.clearAutoFitTimers();
+    graph.centerAt(viewport.centerX, viewport.centerY, 0);
+    graph.zoom(viewport.zoom, 0);
+  }
+
+  private setThreeDCameraState(state: CameraState) {
+    const renderer = this.require3DRenderer();
+    this.clearAutoFitTimers();
+    renderer.setCameraState(state);
   }
 
   /**
@@ -973,6 +1368,7 @@ class FalkorDBCanvas extends HTMLElement {
     // Clear font size cache so text re-fits updated node sizes
     this.nodeDisplayFontSize.clear();
     this.nodeTextLayout.clear();
+    this.outsideCaptionMetrics.clear();
     // The repaint below re-schedules any node that is still glowing.
     this.clearGlowTimers();
     // Clear display names so text re-wraps for the new node sizes
@@ -1033,6 +1429,7 @@ class FalkorDBCanvas extends HTMLElement {
     // that affects text wrapping or font sizing.
     this.nodeDisplayFontSize.clear();
     this.nodeTextLayout.clear();
+    this.outsideCaptionMetrics.clear();
     for (const node of this.data.nodes) {
       node.displayName = ["", ""];
     }
@@ -1089,14 +1486,6 @@ class FalkorDBCanvas extends HTMLElement {
     }
   }
 
-  /**
-   * Get the underlying force-graph library instance for advanced customization.
-   * Returns undefined if the graph hasn't been initialized, or is shown in 3D.
-   */
-  getGraph(): ForceGraphInstance | undefined {
-    return this.graph;
-  }
-
   /** Get the current zoom level */
   public getZoom(): number {
     if (this.graph3d) return this.graph3d.getZoom();
@@ -1107,15 +1496,21 @@ class FalkorDBCanvas extends HTMLElement {
    * Get viewport culling statistics for debugging large-graph performance.
    * Shows how many nodes/links are visible vs total.
    */
-  public getCullingStats(): { enabled: boolean; bounds: WorldBounds | null; zoom: number; visibleNodes: number; totalNodes: number; visibleLinks: number; totalLinks: number } {
+  private getTwoDCullingStats(): { enabled: boolean; bounds: TwoDWorldBounds | null; zoom: number; visibleNodes: number; totalNodes: number; visibleLinks: number; totalLinks: number } {
+    this.require2DGraph();
     const enabled = this.config.largeGraph?.enabled ?? false;
     const totalNodes = this.data.nodes.length;
     const totalLinks = this.data.links.length;
-    let visibleNodes = totalNodes;
-    let visibleLinks = totalLinks;
+    let visibleNodes = this.data.nodes.filter(node => node.visible !== false).length;
+    let visibleLinks = this.data.links.filter(link => link.visible !== false).length;
     if (enabled && this.cullingBounds) {
-      visibleNodes = this.data.nodes.filter(n => this.isNodeInCullingBounds(n)).length;
-      visibleLinks = this.data.links.filter(l => this.isLinkInCullingBounds(l)).length;
+      visibleNodes = this.data.nodes.filter(n =>
+        n.visible !== false && (
+          this.isNodeInRenderBounds(n) ||
+          (this.cullingContext !== null && this.isOutsideCaptionInCullingBounds(n, this.cullingContext))
+        ),
+      ).length;
+      visibleLinks = this.data.links.filter(l => l.visible !== false && this.isLinkInCullingBounds(l)).length;
     }
     return {
       enabled,
@@ -1132,7 +1527,7 @@ class FalkorDBCanvas extends HTMLElement {
    * Programmatically set the zoom level.
    * @param zoomLevel - The desired zoom scale (1 = 100%)
    */
-  public zoom(zoomLevel: number): ForceGraphInstance | undefined {
+  public zoom(zoomLevel: number): void {
     if (this.graph3d) {
       this.graph3d.zoom(zoomLevel);
       return;
@@ -1140,7 +1535,7 @@ class FalkorDBCanvas extends HTMLElement {
     if (!this.graph) return;
 
     this.log('Setting zoom level to:', zoomLevel);
-    return this.graph.zoom(zoomLevel);
+    this.graph.zoom(zoomLevel);
   }
 
   /**
@@ -1262,6 +1657,19 @@ class FalkorDBCanvas extends HTMLElement {
     this.glowRenderScheduled.clear();
   }
 
+  private clearAutoFitTimers() {
+    this.autoFitTimers.forEach(clearTimeout);
+    this.autoFitTimers.clear();
+  }
+
+  private scheduleAutoFit(callback: () => void, delay: number) {
+    const timer = setTimeout(() => {
+      this.autoFitTimers.delete(timer);
+      callback();
+    }, delay);
+    this.autoFitTimers.add(timer);
+  }
+
   private scheduleGlowRender(nodeId: number, delay: number) {
     if (this.glowRenderScheduled.has(nodeId)) return;
 
@@ -1376,7 +1784,7 @@ class FalkorDBCanvas extends HTMLElement {
     this.calculateNodeDegree();
 
     // Initialize force-graph
-    // Cast to any for the factory call pattern, result is properly typed as ForceGraphInstance
+    // Cast to any for the factory call pattern; the result has the 2D instance type.
     this.graph = (ForceGraph as any)()(this.container)
       .width(this.config.width || 800)
       .height(this.config.height || 600)
@@ -1403,6 +1811,7 @@ class FalkorDBCanvas extends HTMLElement {
 
     // Setup forces
     this.setupForces();
+    if (this.detachedViewport) this.setTwoDViewport(this.detachedViewport);
     this.log('Force graph initialization complete');
   }
 
@@ -1555,6 +1964,7 @@ class FalkorDBCanvas extends HTMLElement {
    */
   private updateCullingBounds(transform: Transform) {
     this.lastTransform = transform;
+    this.cullingZoom = Number.isFinite(transform.k) && transform.k > 0 ? transform.k : 1;
     if (!this.config.largeGraph?.enabled) {
       this.cullingBounds = null;
       return;
@@ -1609,6 +2019,76 @@ class FalkorDBCanvas extends HTMLElement {
     return FalkorDBCanvas.overlaps(this.nodeExtent(node), this.cullingBounds);
   }
 
+  private isNodeInRenderBounds(node: GraphNode): boolean {
+    if (!this.cullingBounds) return true;
+    const { selectedGlowSpread, selectedGlowOpacity, expansionGlow } = this.config.nodeStyle;
+    const spread = Math.max(
+      selectedGlowOpacity > 0 ? selectedGlowSpread : 0,
+      expansionGlow.opacity > 0 ? expansionGlow.spread * expansionGlow.spreadScale : 0,
+    );
+    const hasSelectedGlow = this.config.isNodeSelected?.(node)
+      && selectedGlowSpread > 0
+      && selectedGlowOpacity > 0;
+    const selectedGlowRadius = hasSelectedGlow
+      ? getSelectedNodeOutlineRadius(
+        node.size,
+        selectedGlowSpread * SELECTED_NODE_GLOW_MAX_RESPONSE,
+        selectedGlowOpacity,
+      )
+      : 0;
+    const renderRadius = Math.max(node.size + PADDING + spread, selectedGlowRadius);
+    const x = node.x ?? 0;
+    const y = node.y ?? 0;
+    return FalkorDBCanvas.overlaps({
+      minX: x - renderRadius,
+      maxX: x + renderRadius,
+      minY: y - renderRadius,
+      maxY: y + renderRadius,
+    }, this.cullingBounds);
+  }
+
+  private outsideCaptionLayout(node: GraphNode, position: Exclude<Required<TwoDNodeStyleConfig>['captionPosition'], 'inside'>) {
+    const strokeWidth = this.config.isNodeSelected?.(node)
+      ? this.config.nodeStyle.strokeWidthSelected
+      : this.config.nodeStyle.strokeWidthUnselected;
+    const offset = node.size + strokeWidth + this.config.nodeStyle.captionGap;
+    const x = node.x ?? 0;
+    const y = node.y ?? 0;
+    switch (position) {
+      case "above": return { x, y: y - offset, align: "center", baseline: "bottom" } as const;
+      case "below": return { x, y: y + offset, align: "center", baseline: "top" } as const;
+      case "left": return { x: x - offset, y, align: "right", baseline: "middle" } as const;
+      case "right": return { x: x + offset, y, align: "left", baseline: "middle" } as const;
+    }
+  }
+
+  private isOutsideCaptionInCullingBounds(node: GraphNode, ctx: CanvasRenderingContext2D): boolean {
+    const { captionPosition, fontFamily, fontWeightSelected, fontWeightUnselected } = this.config.nodeStyle;
+    const captionFontSize = this.config.nodeStyle.captionFontSize;
+    const { skipLabelsAtLowZoom, lowZoomThreshold } = this.config.largeGraph;
+    if (!this.cullingBounds || captionPosition === "inside" || (skipLabelsAtLowZoom && this.cullingZoom <= lowZoomThreshold)) return false;
+    const { x, y, align, baseline } = this.outsideCaptionLayout(node, captionPosition);
+    const text = node.displayName[0] || getNodeDisplayText(node, this.config.captionsKeys, this.config.showPropertyKeyPrefix);
+    const font = `${this.config.isNodeSelected?.(node) ? fontWeightSelected : fontWeightUnselected} ${captionFontSize}px ${fontFamily}`;
+    let cached = this.outsideCaptionMetrics.get(node.id);
+    if (!cached || cached.text !== text || cached.font !== font || cached.align !== align || cached.baseline !== baseline) {
+      ctx.save();
+      ctx.font = font;
+      ctx.textAlign = align;
+      ctx.textBaseline = baseline;
+      const metrics = ctx.measureText(text);
+      ctx.restore();
+      cached = {
+        text, font, align, baseline,
+        width: Math.max(metrics.width, Math.abs(metrics.actualBoundingBoxLeft || 0), Math.abs(metrics.actualBoundingBoxRight || 0)),
+        height: Math.max(captionFontSize * 2, Math.abs(metrics.actualBoundingBoxAscent || 0), Math.abs(metrics.actualBoundingBoxDescent || 0)),
+      };
+      this.outsideCaptionMetrics.set(node.id, cached);
+    }
+    const { width, height } = cached;
+    return FalkorDBCanvas.overlaps({ minX: x - width, maxX: x + width, minY: y - height, maxY: y + height }, this.cullingBounds);
+  }
+
   /** The box around `node`'s hit area: its shape at `size + PADDING`, circle or square. */
   private nodeExtent(node: GraphNode): Bounds {
     const r = node.size + PADDING;
@@ -1652,14 +2132,14 @@ class FalkorDBCanvas extends HTMLElement {
     // along the curve and the label is drawn around its midpoint.
     const margin = Math.max(
       (link.arrowSize ?? ARROW_SIZE) * LINK_SELECTED_SCALE,
-      link.fontSize ?? LINK_FONT_SIZE,
+      link.fontSize ?? this.config.linkStyle.fontSize,
     );
 
     if (link.source.id === link.target.id) {
       // Self-loop: the cubic bezier extends roughly |curve| * nodeSize * factor
       // away from the node centre. Use that as a conservative radius.
       const nodeSize = link.source.size;
-      const loopRadius = Math.abs(link.curve || 1) * nodeSize * this.config.linkStyle.selfLoopCurveFactor + margin;
+      const loopRadius = Math.abs(link.curve2D || 1) * nodeSize * this.config.linkStyle.selfLoopCurveFactor + margin;
       return { minX: sx - loopRadius, maxX: sx + loopRadius, minY: sy - loopRadius, maxY: sy + loopRadius };
     }
 
@@ -1672,7 +2152,7 @@ class FalkorDBCanvas extends HTMLElement {
       return { minX: sx - margin, maxX: sx + margin, minY: sy - margin, maxY: sy + margin };
     }
 
-    const curvature = link.curve ?? 0;
+    const curvature = link.curve2D ?? 0;
     const perpX = dy / distance;
     const perpY = -dx / distance;
     const cx = (sx + ex) / 2 + perpX * curvature * distance;
@@ -1755,14 +2235,13 @@ class FalkorDBCanvas extends HTMLElement {
   }
 
   private drawNode(node: GraphNode, ctx: CanvasRenderingContext2D) {
+    this.cullingContext = ctx;
 
-    if (node.x === undefined || node.y === undefined) {
-      node.x = 0;
-      node.y = 0;
-    }
+    const nodeX = node.x ??= 0;
+    const nodeY = node.y ??= 0;
 
     // Viewport culling: skip nodes that are entirely outside the visible area.
-    if (this.config.largeGraph?.enabled && !this.isNodeInCullingBounds(node)) return;
+    if (this.config.largeGraph?.enabled && !this.isNodeInRenderBounds(node) && !this.isOutsideCaptionInCullingBounds(node, ctx)) return;
 
     // Focus mode dimming: reduce opacity for nodes outside the focused set.
     const isDimmed = this.config.dimmed === true && (this.config.isNodeDimmed?.(node) ?? false);
@@ -1771,33 +2250,73 @@ class FalkorDBCanvas extends HTMLElement {
       ctx.globalAlpha = this.config.dimOpacity ?? 0.15;
     }
 
-    ctx.lineWidth = this.config.isNodeSelected?.(node) ? this.config.nodeStyle.strokeWidthSelected : this.config.nodeStyle.strokeWidthUnselected;
+    const isSelected = this.config.isNodeSelected?.(node) ?? false;
+    ctx.lineWidth = isSelected ? this.config.nodeStyle.strokeWidthSelected : this.config.nodeStyle.strokeWidthUnselected;
     ctx.strokeStyle = node.borderColor ?? this.config.foregroundColor;
     ctx.fillStyle = node.color;
 
     const radius = node.size + ctx.lineWidth / 2;
-
-    // Draw glow after expand/collapse state change
+    const { selectedGlowColor, selectedGlowOpacity, selectedGlowSpread, expansionGlow } = this.config.nodeStyle;
+    const expansionGlowSpread = expansionGlow.spread * expansionGlow.spreadScale;
     const [, expandTime] = node.expand;
     const expandAge = Date.now() - expandTime.getTime();
-    const glowDuration = this.config.nodeStyle.glowDuration;
-    if (expandAge < glowDuration) {
-      ctx.save();
-      const glowRadius = this.config.nodeStyle.glowSpread;
-      const steps = this.config.nodeStyle.glowSteps;
-      const [gr, gg, gb] = this.config.nodeStyle.glowColor;
-      const glowMaxOpacity = this.config.nodeStyle.glowMaxOpacity;
-      for (let i = steps; i >= 1; i--) {
-        const t = i / steps;
-        const spread = t * glowRadius;
-        const alpha = glowMaxOpacity * (1 - t) * (1 - t);
-        ctx.strokeStyle = `rgba(${gr}, ${gg}, ${gb}, ${alpha})`;
-        ctx.lineWidth = glowRadius / steps;
-        this.traceNodeShape(node, ctx, radius + spread);
-        ctx.stroke();
+    const glowDuration = expansionGlow.duration;
+    const expansionGlowActive = glowDuration > 0
+      && expandAge < glowDuration
+      && expansionGlowSpread > 0
+      && expansionGlow.opacity > 0;
+    const drawRadialGlow = (
+      color: [number, number, number],
+      opacity: number,
+      spread: number,
+      geometryOpacity = opacity,
+      screenSpaceSpread = true,
+      nodeRelativeSpread = false,
+    ) => {
+      if (spread <= 0 || opacity <= 0) return;
+      const outlineRadius = nodeRelativeSpread
+        ? getSelectedNodeOutlineRadius(node.size, spread, geometryOpacity)
+        : getNodeOutlineRadius(node.size, spread, geometryOpacity);
+      const outerRadius = radius
+        + (outlineRadius - node.size)
+        * (screenSpaceSpread ? THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / this.cullingZoom : 1);
+      const gradient = ctx.createRadialGradient(nodeX, nodeY, radius, nodeX, nodeY, outerRadius);
+      const gradientSteps = 8;
+      const [red, green, blue] = color;
+      for (let step = 0; step <= gradientSteps; step++) {
+        const falloff = step / gradientSteps;
+        const glowOpacity = opacity * (1 - falloff) ** 2;
+        gradient.addColorStop(falloff, `rgba(${red}, ${green}, ${blue}, ${glowOpacity})`);
       }
+
+      ctx.save();
+      ctx.fillStyle = gradient;
+      this.traceNodeShape(node, ctx, outerRadius);
+      ctx.fill();
       ctx.restore();
-      this.scheduleGlowRender(node.id, glowDuration - expandAge);
+    };
+
+    if (isSelected && !expansionGlowActive && selectedGlowSpread > 0 && selectedGlowOpacity > 0) {
+      drawRadialGlow(
+        selectedGlowColor,
+        selectedGlowOpacity,
+        getTwoDSelectedNodeGlowSpread(selectedGlowSpread, this.cullingZoom),
+        selectedGlowOpacity,
+        false,
+        true,
+      );
+    }
+
+    // Draw glow after expand/collapse state change
+    if (expansionGlowActive) {
+      const progress = Math.max(0, expandAge) / glowDuration;
+      drawRadialGlow(
+        expansionGlow.color,
+        expansionGlow.opacity * (1 - progress),
+        expansionGlowSpread,
+        expansionGlow.opacity,
+      );
+      this.scheduleGlowRender(node.id, Math.min(100, glowDuration - expandAge));
     }
 
     this.traceNodeShape(node, ctx, radius);
@@ -1818,26 +2337,53 @@ class FalkorDBCanvas extends HTMLElement {
     }
 
     // Draw text
-    ctx.fillStyle = getContrastTextColor(node.color, this.config.interaction.contrastThreshold);
+    const nodeStyle = this.config.nodeStyle;
+    const nodeFontWeight = isSelected ? nodeStyle.fontWeightSelected : nodeStyle.fontWeightUnselected;
     ctx.textAlign = "center";
+
+    if (nodeStyle.captionPosition !== "inside") {
+      const text = node.displayName[0] || getNodeDisplayText(node, this.config.captionsKeys, this.config.showPropertyKeyPrefix);
+      node.displayName = [text, ""];
+      ctx.fillStyle = this.config.foregroundColor;
+      ctx.font = `${nodeFontWeight} ${nodeStyle.captionFontSize}px ${nodeStyle.fontFamily}`;
+      const { x, y, align, baseline } = this.outsideCaptionLayout(node, nodeStyle.captionPosition);
+      ctx.textAlign = align;
+      ctx.textBaseline = baseline;
+      ctx.fillText(text, x, y);
+      if (isDimmed) ctx.restore();
+      return;
+    }
+
+    ctx.fillStyle = getContrastTextColor(node.color, this.config.interaction.contrastThreshold);
     ctx.textBaseline = "middle";
 
-    let [line1, line2] = node.displayName;
     const textRadius = node.size - PADDING / 2;
-    const nodeFontWeight = this.config.isNodeSelected?.(node) ? this.config.nodeStyle.fontWeightSelected : this.config.nodeStyle.fontWeightUnselected;
 
-    if (!line1 && !line2) {
+    if (textRadius <= 0) {
+      if (isDimmed) ctx.restore();
+      return;
+    }
+
+    const previousLayout = this.nodeTextLayout.get(node.id);
+    const cachedFontSize = this.nodeDisplayFontSize.get(node.id) ?? nodeStyle.fontSize;
+    const currentFont = `${nodeFontWeight} ${cachedFontSize}px ${nodeStyle.fontFamily}`;
+    if (previousLayout && previousLayout.font !== currentFont) {
+      node.displayName = ["", ""];
+      this.nodeDisplayFontSize.delete(node.id);
+      this.nodeTextLayout.delete(node.id);
+    }
+
+    let [line1, line2] = node.displayName;
+    if (!this.nodeDisplayFontSize.has(node.id)) {
       const text = getNodeDisplayText(node, this.config.captionsKeys, this.config.showPropertyKeyPrefix);
 
       const baseFontSize = this.config.nodeStyle.fontSize;
 
-      // Measure at the base size for line-wrapping decisions.
-      ctx.font = `${nodeFontWeight} ${baseFontSize}px ${this.config.nodeStyle.fontFamily}`;
-      [line1, line2] = wrapTextForCircularNode(ctx, text, textRadius);
-
       let chosenSize = baseFontSize;
 
-      if (this.config.nodeStyle.textFillRatio > 0 && !line2) {
+      if (this.config.nodeStyle.textFillRatio > 0) {
+        line1 = text;
+        line2 = "";
         // Auto-size mode: scale text to fill textFillRatio × nodeRadius.
         // Measure at a large reference size (20px) where canvas metrics are precise.
         const REF = 20;
@@ -1858,8 +2404,10 @@ class FalkorDBCanvas extends HTMLElement {
         } else if (refWidth > 0) {
           chosenSize = REF * (2 * r / refWidth);
         }
+      } else {
+        ctx.font = `${nodeFontWeight} ${baseFontSize}px ${this.config.nodeStyle.fontFamily}`;
+        [line1, line2] = wrapTextForCircularNode(ctx, text, textRadius);
       }
-      // else: fixed fontSize mode — chosenSize stays as baseFontSize.
 
       node.displayName = [line1, line2];
       this.nodeDisplayFontSize.set(node.id, chosenSize);
@@ -1919,6 +2467,375 @@ class FalkorDBCanvas extends HTMLElement {
     ctx.fill();
   }
 
+  private strokeSelectedLinkGlow(
+    ctx: CanvasRenderingContext2D,
+    globalScale: number,
+    isSelected: boolean,
+    path: LinkGlowPath,
+    source: GraphNode,
+    target: GraphNode,
+    link: GraphLink,
+  ): number {
+    const { selectedGlowColor, selectedGlowOpacity, selectedGlowSpread } = this.config.linkStyle;
+    if (!isSelected || selectedGlowOpacity <= 0 || selectedGlowSpread <= 0) return 0;
+
+    const threeDConfig = this.config.modeConfig.threeD;
+    const threeDLinkWidth = threeDConfig.linkWidthSelected
+      ?? Math.max(link.width ?? LINK_WIDTH, threeDConfig.linkWidth) * SELECTED_LINK_WIDTH_SCALE;
+    const unitsToGraph = THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / globalScale;
+    const innerRadius = threeDLinkWidth / 2 * unitsToGraph;
+    const drawablePathLength = this.getLinkGlowPathLength(path);
+    const spread = getTwoDSelectedLinkGlowSpread(selectedGlowSpread, globalScale, drawablePathLength);
+    const outerRadius = innerRadius + spread;
+    const segmentCount = this.getLinkGlowSegmentCount(path, outerRadius * 0.25);
+
+    ctx.save();
+    const sourceControl = path.kind === "quadratic" ? path.control : path.control1;
+    const targetControl = path.kind === "quadratic" ? path.control : path.control2;
+    this.clipLinkGlowAtUnselectedEndpoints(ctx, [
+      { node: source, directionX: sourceControl.x - path.start.x, directionY: sourceControl.y - path.start.y },
+      { node: target, directionX: targetControl.x - path.end.x, directionY: targetControl.y - path.end.y },
+    ], outerRadius);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.shadowColor = "rgba(0, 0, 0, 0)";
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.lineWidth = outerRadius * 2;
+
+    for (let segment = 0; segment < segmentCount; segment++) {
+      const startFrame = this.getLinkGlowFrame(path, segment / segmentCount);
+      const endFrame = this.getLinkGlowFrame(path, (segment + 1) / segmentCount);
+      const middleFrame = this.getLinkGlowFrame(path, (segment + 0.5) / segmentCount);
+      const clipStartX = startFrame.x - (segment === 0 ? startFrame.tangentX * outerRadius : 0);
+      const clipStartY = startFrame.y - (segment === 0 ? startFrame.tangentY * outerRadius : 0);
+      const clipEndX = endFrame.x + (segment === segmentCount - 1 ? endFrame.tangentX * outerRadius : 0);
+      const clipEndY = endFrame.y + (segment === segmentCount - 1 ? endFrame.tangentY * outerRadius : 0);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(
+        clipStartX + startFrame.normalX * outerRadius,
+        clipStartY + startFrame.normalY * outerRadius,
+      );
+      ctx.lineTo(
+        clipEndX + endFrame.normalX * outerRadius,
+        clipEndY + endFrame.normalY * outerRadius,
+      );
+      ctx.lineTo(
+        clipEndX - endFrame.normalX * outerRadius,
+        clipEndY - endFrame.normalY * outerRadius,
+      );
+      ctx.lineTo(
+        clipStartX - startFrame.normalX * outerRadius,
+        clipStartY - startFrame.normalY * outerRadius,
+      );
+      ctx.closePath();
+      ctx.clip();
+
+      ctx.beginPath();
+      this.traceLinkGlowPath(ctx, path);
+      ctx.strokeStyle = this.createSelectedLinkGlowGradient(
+        ctx,
+        middleFrame.x,
+        middleFrame.y,
+        middleFrame.normalX,
+        middleFrame.normalY,
+        innerRadius,
+        spread,
+        selectedGlowColor,
+        selectedGlowOpacity,
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+    return drawablePathLength;
+  }
+
+  private createSelectedLinkGlowGradient(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    normalX: number,
+    normalY: number,
+    innerRadius: number,
+    spread: number,
+    color: [number, number, number],
+    opacity: number,
+  ) {
+    const outerRadius = innerRadius + spread;
+    const gradient = ctx.createLinearGradient(
+      x - normalX * outerRadius,
+      y - normalY * outerRadius,
+      x + normalX * outerRadius,
+      y + normalY * outerRadius,
+    );
+    const gradientSteps = 8;
+    const [red, green, blue] = color;
+    for (let step = 0; step <= gradientSteps; step++) {
+      const falloff = 1 - step / gradientSteps;
+      const alpha = opacity * (1 - falloff) ** 2;
+      const offset = step * spread / (gradientSteps * 2 * outerRadius);
+      gradient.addColorStop(offset, `rgba(${red}, ${green}, ${blue}, ${alpha})`);
+      if (step === gradientSteps) {
+        gradient.addColorStop(0.5, `rgba(${red}, ${green}, ${blue}, ${alpha})`);
+      }
+    }
+    for (let step = gradientSteps; step >= 0; step--) {
+      const falloff = 1 - step / gradientSteps;
+      const alpha = opacity * (1 - falloff) ** 2;
+      const offset = 1 - step * spread / (gradientSteps * 2 * outerRadius);
+      if (offset > 0.5) gradient.addColorStop(offset, `rgba(${red}, ${green}, ${blue}, ${alpha})`);
+    }
+    return gradient;
+  }
+
+  private traceLinkGlowPath(ctx: CanvasRenderingContext2D, path: LinkGlowPath) {
+    ctx.moveTo(path.start.x, path.start.y);
+    if (path.kind === "quadratic") {
+      ctx.quadraticCurveTo(path.control.x, path.control.y, path.end.x, path.end.y);
+    } else {
+      ctx.bezierCurveTo(
+        path.control1.x,
+        path.control1.y,
+        path.control2.x,
+        path.control2.y,
+        path.end.x,
+        path.end.y,
+      );
+    }
+  }
+
+  private getLinkGlowFrame(path: LinkGlowPath, progress = 0.5) {
+    const inverseProgress = 1 - progress;
+    let x: number;
+    let y: number;
+    let tangentX: number;
+    let tangentY: number;
+    if (path.kind === "quadratic") {
+      x = inverseProgress ** 2 * path.start.x
+        + 2 * inverseProgress * progress * path.control.x
+        + progress ** 2 * path.end.x;
+      y = inverseProgress ** 2 * path.start.y
+        + 2 * inverseProgress * progress * path.control.y
+        + progress ** 2 * path.end.y;
+      tangentX = 2 * inverseProgress * (path.control.x - path.start.x)
+        + 2 * progress * (path.end.x - path.control.x);
+      tangentY = 2 * inverseProgress * (path.control.y - path.start.y)
+        + 2 * progress * (path.end.y - path.control.y);
+    } else {
+      x = inverseProgress ** 3 * path.start.x
+        + 3 * inverseProgress ** 2 * progress * path.control1.x
+        + 3 * inverseProgress * progress ** 2 * path.control2.x
+        + progress ** 3 * path.end.x;
+      y = inverseProgress ** 3 * path.start.y
+        + 3 * inverseProgress ** 2 * progress * path.control1.y
+        + 3 * inverseProgress * progress ** 2 * path.control2.y
+        + progress ** 3 * path.end.y;
+      tangentX = 3 * inverseProgress ** 2 * (path.control1.x - path.start.x)
+        + 6 * inverseProgress * progress * (path.control2.x - path.control1.x)
+        + 3 * progress ** 2 * (path.end.x - path.control2.x);
+      tangentY = 3 * inverseProgress ** 2 * (path.control1.y - path.start.y)
+        + 6 * inverseProgress * progress * (path.control2.y - path.control1.y)
+        + 3 * progress ** 2 * (path.end.y - path.control2.y);
+    }
+
+    const tangentLength = Math.hypot(tangentX, tangentY);
+    const safeTangentLength = tangentLength || 1;
+    return {
+      x,
+      y,
+      tangentX: tangentX / safeTangentLength,
+      tangentY: tangentY / safeTangentLength,
+      normalX: tangentLength > 0 ? -tangentY / tangentLength : 0,
+      normalY: tangentLength > 0 ? tangentX / tangentLength : 1,
+    };
+  }
+
+  private getLinkGlowPathLength(path: LinkGlowPath) {
+    const sampleCount = 32;
+    let length = 0;
+    let previousFrame = this.getLinkGlowFrame(path, 0);
+
+    for (let sample = 1; sample <= sampleCount; sample += 1) {
+      const frame = this.getLinkGlowFrame(path, sample / sampleCount);
+      length += Math.hypot(frame.x - previousFrame.x, frame.y - previousFrame.y);
+      previousFrame = frame;
+    }
+
+    return length;
+  }
+
+  private getLinkGlowSegmentCount(path: LinkGlowPath, maxDeviation: number) {
+    const maxSegments = 128;
+    const maxTurnPerSegment = Math.PI / 18;
+    let segmentCount = 1;
+
+    while (segmentCount < maxSegments) {
+      let needsSubdivision = false;
+      for (let segment = 0; segment < segmentCount && !needsSubdivision; segment++) {
+        const startProgress = segment / segmentCount;
+        const endProgress = (segment + 1) / segmentCount;
+        const startFrame = this.getLinkGlowFrame(path, startProgress);
+        const endFrame = this.getLinkGlowFrame(path, endProgress);
+        const tangentDot = Math.max(-1, Math.min(
+          1,
+          startFrame.tangentX * endFrame.tangentX + startFrame.tangentY * endFrame.tangentY,
+        ));
+        if (Math.acos(tangentDot) > maxTurnPerSegment) {
+          needsSubdivision = true;
+          break;
+        }
+
+        for (let sample = 1; sample < 4; sample++) {
+          const ratio = sample / 4;
+          const frame = this.getLinkGlowFrame(
+            path,
+            startProgress + (endProgress - startProgress) * ratio,
+          );
+          const chordX = startFrame.x + (endFrame.x - startFrame.x) * ratio;
+          const chordY = startFrame.y + (endFrame.y - startFrame.y) * ratio;
+          if (Math.hypot(frame.x - chordX, frame.y - chordY) > maxDeviation) {
+            needsSubdivision = true;
+            break;
+          }
+        }
+      }
+
+      if (!needsSubdivision) break;
+      segmentCount = Math.min(maxSegments, segmentCount * 2);
+    }
+
+    return segmentCount;
+  }
+
+  private traceLinkArrow(ctx: CanvasRenderingContext2D, arrow: LinkArrow, spread = 0) {
+    const tipX = arrow.tipX + arrow.nx * spread;
+    const tipY = arrow.tipY + arrow.ny * spread;
+    const { nx, ny } = arrow;
+    const arrowLen = arrow.arrowLen + 2 * spread;
+    const arrowHalfWidth = arrow.arrowHalfWidth + spread;
+    ctx.beginPath();
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(tipX - nx * arrowLen + ny * arrowHalfWidth, tipY - ny * arrowLen - nx * arrowHalfWidth);
+    ctx.lineTo(
+      tipX - nx * arrowLen * (1 - this.config.linkStyle.arrowNotchRatio),
+      tipY - ny * arrowLen * (1 - this.config.linkStyle.arrowNotchRatio),
+    );
+    ctx.lineTo(tipX - nx * arrowLen - ny * arrowHalfWidth, tipY - ny * arrowLen + nx * arrowHalfWidth);
+    ctx.closePath();
+  }
+
+  private clipLinkGlowAtUnselectedEndpoints(
+    ctx: CanvasRenderingContext2D,
+    endpoints: Array<{ node: GraphNode; directionX: number; directionY: number }>,
+    glowRadius: number,
+  ) {
+    if (typeof ctx.getTransform !== "function" || !ctx.canvas.width || !ctx.canvas.height) return;
+    const uniqueEndpoints = endpoints.length > 1 && endpoints[0].node.id === endpoints[1].node.id
+      ? endpoints.slice(0, 1)
+      : endpoints;
+
+    const transform = ctx.getTransform();
+    const determinant = transform.a * transform.d - transform.b * transform.c;
+    if (!Number.isFinite(determinant) || determinant === 0) return;
+    const toCanvasSpace = (x: number, y: number) => ({
+      x: (transform.d * (x - transform.e) - transform.c * (y - transform.f)) / determinant,
+      y: (-transform.b * (x - transform.e) + transform.a * (y - transform.f)) / determinant,
+    });
+    const corners = [
+      toCanvasSpace(0, 0),
+      toCanvasSpace(ctx.canvas.width, 0),
+      toCanvasSpace(ctx.canvas.width, ctx.canvas.height),
+      toCanvasSpace(0, ctx.canvas.height),
+    ];
+
+    const traceCanvasBounds = () => {
+      ctx.beginPath();
+      ctx.moveTo(corners[0].x, corners[0].y);
+      for (let index = 1; index < corners.length; index++) {
+        ctx.lineTo(corners[index].x, corners[index].y);
+      }
+      ctx.closePath();
+    };
+
+    let hasEndpointClip = false;
+    for (const { node, directionX, directionY } of uniqueEndpoints) {
+      if (this.config.isNodeSelected?.(node) || node.x === undefined || node.y === undefined) continue;
+      const directionLength = Math.hypot(directionX, directionY);
+      if (directionLength === 0) continue;
+      traceCanvasBounds();
+      const nodeSize = node.size ?? NODE_SIZE;
+      const borderWidth = this.config.nodeStyle.strokeWidthUnselected;
+      const nodeRadius = (node.shape === "square" ? nodeSize * Math.SQRT2 : nodeSize)
+        + borderWidth + this.edgeGap;
+      const radius = nodeRadius + glowRadius * 2;
+      const angle = Math.atan2(directionY, directionX);
+      const previousHalfAngle = Math.asin(Math.min(0.42, glowRadius / (nodeRadius + glowRadius)));
+      const geometryHalfAngle = Math.asin(Math.min(1, glowRadius / radius));
+      const halfAngle = Math.max(previousHalfAngle, geometryHalfAngle);
+      const startAngle = angle + halfAngle;
+      const endAngle = angle + Math.PI * 2 - halfAngle;
+
+      // Leave only a link-facing corridor open to avoid a halo around unselected endpoints.
+      ctx.moveTo(node.x, node.y);
+      ctx.lineTo(node.x + Math.cos(startAngle) * radius, node.y + Math.sin(startAngle) * radius);
+      ctx.arc(node.x, node.y, radius, startAngle, endAngle);
+      ctx.closePath();
+      ctx.clip("evenodd");
+      hasEndpointClip = true;
+    }
+    if (!hasEndpointClip) {
+      traceCanvasBounds();
+      ctx.clip();
+    }
+  }
+
+  private strokeSelectedLinkArrowGlow(
+    ctx: CanvasRenderingContext2D,
+    arrow: LinkArrow,
+    isSelected: boolean,
+    globalScale: number,
+    target: GraphNode,
+    drawablePathLength: number,
+  ) {
+    const { selectedGlowColor, selectedGlowOpacity, selectedGlowSpread } = this.config.linkStyle;
+    if (!isSelected || selectedGlowOpacity <= 0 || selectedGlowSpread <= 0) return;
+
+    const unitsToGraph = THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / globalScale;
+    const spread = getTwoDSelectedLinkGlowSpread(selectedGlowSpread, globalScale, drawablePathLength);
+    const outerRadius = arrow.arrowHalfWidth * unitsToGraph + spread;
+    const [red, green, blue] = selectedGlowColor;
+    const steps = 16;
+
+    ctx.save();
+    this.clipLinkGlowAtUnselectedEndpoints(ctx, [
+      { node: target, directionX: -arrow.nx, directionY: -arrow.ny },
+    ], outerRadius);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.shadowColor = "rgba(0, 0, 0, 0)";
+    ctx.shadowBlur = 0;
+    let previousAlpha = 0;
+
+    for (let step = 0; step <= steps; step += 1) {
+      const progress = step / steps;
+      const targetAlpha = Math.min(1, selectedGlowOpacity * progress ** 2);
+      const layerAlpha = (targetAlpha - previousAlpha) / (1 - previousAlpha);
+      if (layerAlpha > 0) {
+        const radius = Math.max(spread * (1 - progress), 0.5 / globalScale);
+        ctx.lineWidth = radius * 2;
+        ctx.strokeStyle = `rgba(${red}, ${green}, ${blue}, ${layerAlpha})`;
+        this.traceLinkArrow(ctx, arrow);
+        ctx.stroke();
+      }
+      previousAlpha = targetAlpha;
+    }
+    ctx.restore();
+  }
+
   private drawLink(link: GraphLink, ctx: CanvasRenderingContext2D, globalScale: number) {
     const start = link.source;
     const end = link.target;
@@ -1934,6 +2851,7 @@ class FalkorDBCanvas extends HTMLElement {
     // visible area.  The check is conservative (convex-hull AABB) so it never
     // produces false negatives.
     if (this.config.largeGraph?.enabled && !this.isLinkInCullingBounds(link)) return;
+    const originalLineDash = ctx.getLineDash();
 
     // Focus mode dimming: reduce opacity for links outside the focused set.
     const isLinkDimmed = this.config.dimmed === true && (this.config.isLinkDimmed?.(link) ?? false);
@@ -1951,8 +2869,11 @@ class FalkorDBCanvas extends HTMLElement {
     // is drawn at double width/arrow size so selection stays visible.
     const emphasis = isLinkSelected ? LINK_SELECTED_SCALE : 1;
     const arrowLen = (link.arrowSize ?? ARROW_SIZE) * emphasis;
-    const lineWidth = (link.width ?? LINK_WIDTH) * emphasis;
-    const fontSize = link.fontSize ?? LINK_FONT_SIZE;
+    const unselectedWidth = link.width ?? this.config.linkStyle.widthUnselected ?? LINK_WIDTH;
+    const lineWidth = isLinkSelected
+      ? this.config.linkStyle.widthSelected ?? unselectedWidth * LINK_SELECTED_SCALE
+      : unselectedWidth;
+    const fontSize = link.fontSize ?? this.config.linkStyle.fontSize;
 
     // Low-zoom flags – evaluated once per link draw.
     // lowZoomThreshold is the zoom level below which details are hidden (e.g. 0.5 = skip at half zoom).
@@ -1964,11 +2885,12 @@ class FalkorDBCanvas extends HTMLElement {
     // Deferred arrowhead — drawn after the label so it is never covered by
     // the label background rect (which happens for short links where the
     // bezier midpoint and the arrow tip are at almost the same position).
-    let pendingArrow: { tipX: number; tipY: number; nx: number; ny: number; arrowLen: number; arrowHalfWidth: number } | null = null;
+    let pendingArrow: LinkArrow | null = null;
+    let pendingArrowPathLength = 0;
 
     if (start.id === end.id) {
       const nodeSize = start.size;
-      const d = (link.curve || 0) * nodeSize * this.config.linkStyle.selfLoopCurveFactor;
+      const d = (link.curve2D || 0) * nodeSize * this.config.linkStyle.selfLoopCurveFactor;
 
       ctx.lineWidth = lineWidth / globalScale;
       if (this.config.linkLineDash) ctx.setLineDash(this.config.linkLineDash(link));
@@ -2003,6 +2925,34 @@ class FalkorDBCanvas extends HTMLElement {
       const uLine = 1 - tLine;
       const lineEndX = start.x + 3 * uLine * tLine * tLine * d;
       const lineEndY = start.y - 3 * uLine * uLine * tLine * d;
+
+      const glowPath: LinkGlowPath = canReachBorder
+        ? {
+          kind: "cubic",
+          start: { x: start.x!, y: start.y! },
+          control1: { x: start.x, y: start.y - tLine * d },
+          control2: {
+            x: start.x + tLine * tLine * d,
+            y: start.y - 2 * tLine * uLine * d,
+          },
+          end: { x: lineEndX, y: lineEndY },
+        }
+        : {
+          kind: "cubic",
+          start: { x: start.x!, y: start.y! },
+          control1: { x: start.x, y: start.y - d },
+          control2: { x: start.x + d, y: start.y },
+          end: { x: start.x!, y: start.y! },
+        };
+      pendingArrowPathLength = this.strokeSelectedLinkGlow(
+        ctx,
+        globalScale,
+        isLinkSelected,
+        glowPath,
+        start,
+        end,
+        link,
+      );
 
       ctx.strokeStyle = link.color;
       ctx.beginPath();
@@ -2068,7 +3018,7 @@ class FalkorDBCanvas extends HTMLElement {
       const perpX = dy / distance;
       const perpY = -dx / distance;
 
-      const curvature = link.curve || 0;
+      const curvature = link.curve2D || 0;
       const controlX =
         (start.x + end.x) / 2 + perpX * curvature * distance * 1.0;
       const controlY =
@@ -2131,7 +3081,9 @@ class FalkorDBCanvas extends HTMLElement {
       const csY = controlY - start.y;
       const srcBorderRadius = FalkorDBCanvas.borderDistance(
         start,
-        startNodeSize + (this.config.isNodeSelected?.(start) ? 1 : 0.5) + this.edgeGap,
+        startNodeSize + (this.config.isNodeSelected?.(start)
+          ? this.config.nodeStyle.strokeWidthSelected
+          : this.config.nodeStyle.strokeWidthUnselected) + this.edgeGap,
         csX,
         csY,
       );
@@ -2153,10 +3105,17 @@ class FalkorDBCanvas extends HTMLElement {
       const subCtrlX = (1 - tLinePrime) * gapStartX + tLinePrime * newP1X;
       const subCtrlY = (1 - tLinePrime) * gapStartY + tLinePrime * newP1Y;
 
+      ctx.setLineDash(this.config.linkLineDash?.(link) ?? []);
+      pendingArrowPathLength = this.strokeSelectedLinkGlow(ctx, globalScale, isLinkSelected, {
+        kind: "quadratic",
+        start: { x: gapStartX, y: gapStartY },
+        control: { x: subCtrlX, y: subCtrlY },
+        end: { x: lineEndX, y: lineEndY },
+      }, start, end, link);
+
       ctx.strokeStyle = link.color;
       ctx.lineWidth = lineWidth / globalScale;
 
-      ctx.setLineDash(this.config.linkLineDash?.(link) ?? []);
       ctx.beginPath();
       ctx.moveTo(gapStartX, gapStartY);
       ctx.quadraticCurveTo(subCtrlX, subCtrlY, lineEndX, lineEndY);
@@ -2214,15 +3173,20 @@ class FalkorDBCanvas extends HTMLElement {
 
     // Draw arrowhead last so it always appears on top of the label background.
     if (pendingArrow) {
-      const { tipX, tipY, nx, ny, arrowLen: aLen, arrowHalfWidth: aHW } = pendingArrow;
+      this.strokeSelectedLinkArrowGlow(
+        ctx,
+        pendingArrow,
+        isLinkSelected,
+        globalScale,
+        end,
+        pendingArrowPathLength,
+      );
       ctx.fillStyle = link.color;
-      ctx.beginPath();
-      ctx.moveTo(tipX, tipY);
-      ctx.lineTo(tipX - nx * aLen + ny * aHW, tipY - ny * aLen - nx * aHW);
-      ctx.lineTo(tipX - nx * aLen * (1 - this.config.linkStyle.arrowNotchRatio), tipY - ny * aLen * (1 - this.config.linkStyle.arrowNotchRatio));
-      ctx.lineTo(tipX - nx * aLen - ny * aHW, tipY - ny * aLen + nx * aHW);
+      this.traceLinkArrow(ctx, pendingArrow);
       ctx.fill();
     }
+
+    ctx.setLineDash(originalLineDash);
 
     // Restore opacity after dimmed draw.
     if (isLinkDimmed) {
@@ -2255,7 +3219,7 @@ class FalkorDBCanvas extends HTMLElement {
     if (start.id === end.id) {
       // Self-loop: replicate exact cubic bezier clip from drawLink
       const nodeSize = start.size;
-      const d = (link.curve || 0) * nodeSize * this.config.linkStyle.selfLoopCurveFactor;
+      const d = (link.curve2D || 0) * nodeSize * this.config.linkStyle.selfLoopCurveFactor;
 
       const nodeStrokeWidth = this.config.isNodeSelected?.(start) ? this.config.nodeStyle.strokeWidthSelected : this.config.nodeStyle.strokeWidthUnselected;
       const borderRadius = nodeSize + nodeStrokeWidth + this.edgeGap;
@@ -2288,7 +3252,7 @@ class FalkorDBCanvas extends HTMLElement {
       const dx = end.x - start.x;
       const dy = end.y - start.y;
       const distance = Math.sqrt(dx * dx + dy * dy);
-      const curvature = link.curve || 0;
+      const curvature = link.curve2D || 0;
 
       if (distance === 0) {
         ctx.moveTo(start.x, start.y);
@@ -2322,7 +3286,9 @@ class FalkorDBCanvas extends HTMLElement {
         const csY = controlY - start.y;
         const srcBorderRadius = FalkorDBCanvas.borderDistance(
           start,
-          startNodeSize + (this.config.isNodeSelected?.(start) ? 1 : 0.5) + this.edgeGap,
+          startNodeSize + (this.config.isNodeSelected?.(start)
+            ? this.config.nodeStyle.strokeWidthSelected
+            : this.config.nodeStyle.strokeWidthUnselected) + this.edgeGap,
           csX,
           csY,
         );
@@ -2422,7 +3388,7 @@ class FalkorDBCanvas extends HTMLElement {
           // Schedule re-render if the node has an active glow (expand/collapse animation)
           const [, expandTime] = node.expand;
           const expandAge = Date.now() - expandTime.getTime();
-          const glowDuration = this.config.nodeStyle.glowDuration;
+          const glowDuration = this.config.nodeStyle.expansionGlow.duration;
           if (expandAge < glowDuration) {
             this.scheduleGlowRender(node.id, Math.min(100, glowDuration - expandAge));
           }

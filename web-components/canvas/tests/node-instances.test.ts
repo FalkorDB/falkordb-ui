@@ -9,6 +9,21 @@ function item(geometry = new THREE.SphereGeometry(1, 12, 8), x = 1) {
   };
 }
 
+function outlinedItem(geometry = new THREE.SphereGeometry(1, 12, 8), x = 1, borderWidth = 0.2) {
+  const value = item(geometry, x);
+  const outline = new THREE.Mesh(value.body.geometry, new THREE.MeshBasicMaterial({
+    color: "#1a1a1a",
+    side: THREE.BackSide,
+    transparent: true,
+    opacity: 1,
+  }));
+  outline.scale.setScalar(value.size + borderWidth);
+  return {
+    ...value,
+    outline,
+  };
+}
+
 describe("opaque node instances", () => {
   it("shares one draw object per geometry with independent matrices and colors", () => {
     const scene = new THREE.Scene();
@@ -35,6 +50,54 @@ describe("opaque node instances", () => {
     const hits: THREE.Intersection[] = [];
     mesh.raycast(new THREE.Raycaster(), hits);
     expect(hits).toEqual([]);
+    instances.dispose();
+  });
+
+  it("batches unselected outlines with bodies and restores outlines when removed", () => {
+    const scene = new THREE.Scene();
+    const instances = new NodeInstances(scene);
+    const geometry = new THREE.SphereGeometry(1, 12, 8);
+    const first = outlinedItem(geometry);
+    const second = outlinedItem(geometry, 8);
+
+    instances.update([first, second]);
+
+    const batches = scene.children.filter((object): object is THREE.InstancedMesh => object instanceof THREE.InstancedMesh);
+    const outlineBatch = batches.find(batch => batch.material instanceof THREE.MeshBasicMaterial);
+    expect(batches).toHaveLength(2);
+    expect(outlineBatch?.count).toBe(2);
+    expect((outlineBatch!.material as THREE.MeshBasicMaterial).opacity).toBe(1);
+    const matrix = new THREE.Matrix4();
+    outlineBatch!.getMatrixAt(0, matrix);
+    expect(new THREE.Vector3().setFromMatrixScale(matrix).x).toBeCloseTo(first.outline!.scale.x);
+    expect(first.body.visible).toBe(false);
+    expect(first.outline.visible).toBe(false);
+
+    instances.update([second]);
+    expect(first.outline.visible).toBe(true);
+    instances.dispose();
+    expect(second.outline.visible).toBe(true);
+  });
+
+  it("preserves zero and non-default unselected outline widths when batching", () => {
+    const scene = new THREE.Scene();
+    const instances = new NodeInstances(scene);
+    const geometry = new THREE.SphereGeometry(1, 12, 8);
+    const noBorder = outlinedItem(geometry, 1, 0);
+    const wideBorder = outlinedItem(geometry, 8, 2.5);
+
+    instances.update([noBorder, wideBorder]);
+
+    const outlineBatch = scene.children.find(
+      (object): object is THREE.InstancedMesh => object instanceof THREE.InstancedMesh &&
+        object.material instanceof THREE.MeshBasicMaterial,
+    )!;
+    const matrix = new THREE.Matrix4();
+    outlineBatch.getMatrixAt(0, matrix);
+    expect(new THREE.Vector3().setFromMatrixScale(matrix).x).toBeCloseTo(4);
+    outlineBatch.getMatrixAt(1, matrix);
+    expect(new THREE.Vector3().setFromMatrixScale(matrix).x).toBeCloseTo(6.5);
+
     instances.dispose();
   });
 
