@@ -1,10 +1,10 @@
-# Migrate to Canvas 1.0.0
+# Migrate to Canvas 0.5.0
 
-Canvas 1.0.0 includes breaking API changes. It replaces the flat renderer API
+Canvas 0.5.0 includes breaking API changes. It replaces the flat renderer API
 with explicit mode groups and mode-specific namespaces. There are no deprecated
 aliases: update call sites and TypeScript imports before upgrading.
 
-## 1.0.0 release notes
+## 0.5.0 release notes
 
 - Shared configuration stays at the top level; dimension-specific options move
   under `twoD` and `threeD`.
@@ -57,7 +57,7 @@ canvas.setConfig({
   linkLineDash: (link) => link.relationship === 'KNOWS' ? [8, 4] : [],
 });
 
-// After (Canvas 1.0.0)
+// After (Canvas 0.5.0)
 canvas.setConfig({
   nodeStyle: {
     fontFamily: 'SofiaSans',
@@ -158,7 +158,7 @@ screen pixels.
 
 ## Move mode operations into namespaces
 
-| Before | After (Canvas 1.0.0) |
+| Before | After (Canvas 0.5.0) |
 |---|---|
 | `canvas.getGraph()` | `canvas.twoD.getGraph()` or `canvas.threeD.getGraph()` |
 | `canvas.getViewport()` | `canvas.twoD.getViewport()` |
@@ -256,8 +256,8 @@ or links from the force simulation.
 
 ## Release
 
-This breaking API ships in the combined Canvas 1.0.0 release. Merge PR #45 and
+This breaking API ships in the combined Canvas 0.5.0 release. Merge PR #45 and
 PR #46 before creating a GitHub Release from the merged commit with the tag
-`canvas-v1.0.0`. The repository release workflow derives the package version
-from that tag and publishes `@falkordb/canvas@1.0.0`; do not manually edit the
+`canvas-v0.5.0`. The repository release workflow derives the package version
+from that tag and publishes `@falkordb/canvas@0.5.0`; do not manually edit the
 placeholder version in `package.json` or publish the package separately.
