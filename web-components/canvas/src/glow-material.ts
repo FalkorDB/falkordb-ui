@@ -82,15 +82,12 @@ export function createLinkGlowMaterial(): THREE.ShaderMaterial {
     vertexShader: `
       attribute float glowFalloff;
       attribute float glowCoreRatio;
-      attribute float glowTipFalloff;
       varying float vGlowFalloff;
       varying float vGlowCoreRatio;
-      varying float vGlowTipFalloff;
 
       void main() {
         vGlowFalloff = glowFalloff;
         vGlowCoreRatio = glowCoreRatio;
-        vGlowTipFalloff = glowTipFalloff;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
@@ -99,7 +96,6 @@ export function createLinkGlowMaterial(): THREE.ShaderMaterial {
       uniform float glowOpacity;
       varying float vGlowFalloff;
       varying float vGlowCoreRatio;
-      varying float vGlowTipFalloff;
 
       void main() {
         float coreRatio = clamp(vGlowCoreRatio, 0.0, 1.0);
@@ -109,8 +105,7 @@ export function createLinkGlowMaterial(): THREE.ShaderMaterial {
           1.0
         );
         float radialFalloff = pow(1.0 - radialProgress, 2.0);
-        float tipFalloff = pow(1.0 - clamp(vGlowTipFalloff, 0.0, 1.0), 2.0);
-        gl_FragColor = vec4(glowColor, glowOpacity * radialFalloff * tipFalloff);
+        gl_FragColor = vec4(glowColor, glowOpacity * radialFalloff);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }

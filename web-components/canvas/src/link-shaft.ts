@@ -325,8 +325,6 @@ export class LinkShaft extends THREE.Group {
     const points = Array.from({ length: shaftSampleCount - 1 }, (_, index) =>
       shaftCurve.getPointAt(index / (shaftSampleCount - 1)));
     const innerRadii = points.map(() => this.width / 2);
-    const spreadScales = points.map(() => 1);
-    const tipFalloffs = points.map(() => 0);
     const arrowCurve = new TrimmedCurve(this.lastPath!, this.glowShaftEnd, this.glowArrowEnd);
     const arrowLength = arrowCurve.getLength();
     const arrowVisible = this.lastArrowLength > 0 && arrowLength > 0;
@@ -338,21 +336,15 @@ export class LinkShaft extends THREE.Group {
       const arrowPoints = Array.from({ length: arrowSampleCount }, (_, index) =>
         arrowCurve.getPointAt(index / (arrowSampleCount - 1)));
       points.push(...arrowPoints);
-      const arrowFalloffs = arrowPoints.map((_, index) => 1 - index / (arrowSampleCount - 1));
-      innerRadii.push(...arrowFalloffs.map(falloff => this.glowArrowRadius * falloff));
-      spreadScales.push(...arrowFalloffs);
-      tipFalloffs.push(...arrowFalloffs);
+      innerRadii.push(...arrowPoints.map((_, index) =>
+        this.glowArrowRadius * (1 - index / (arrowSampleCount - 1))));
     } else {
       points.push(shaftCurve.getPointAt(1));
       innerRadii.push(this.width / 2);
-      spreadScales.push(1);
-      tipFalloffs.push(0);
     }
     return this.createRibbonGeometry([{
       points,
       innerRadii,
-      spreadScales,
-      tipFalloffs,
       capStart: true,
       capEnd: !arrowVisible,
     }]);
@@ -374,15 +366,11 @@ export class LinkShaft extends THREE.Group {
     const ribbonPaths: Array<{
       points: THREE.Vector3[];
       innerRadii: number[];
-      spreadScales: number[];
-      tipFalloffs: number[];
       capStart?: boolean;
       capEnd?: boolean;
     }> = paths.map(points => ({
       points,
       innerRadii: points.map(() => this.width / 2),
-      spreadScales: points.map(() => 1),
-      tipFalloffs: points.map(() => 0),
       capStart: true,
       capEnd: true,
     }));
@@ -395,12 +383,10 @@ export class LinkShaft extends THREE.Group {
       );
       const points = Array.from({ length: sampleCount }, (_, index) =>
         arrowCurve.getPointAt(index / (sampleCount - 1)));
-      const arrowFalloffs = points.map((_, index) => 1 - index / (sampleCount - 1));
       ribbonPaths.push({
         points,
-        innerRadii: arrowFalloffs.map(falloff => this.glowArrowRadius * falloff),
-        spreadScales: arrowFalloffs,
-        tipFalloffs: arrowFalloffs,
+        innerRadii: points.map((_, index) =>
+          this.glowArrowRadius * (1 - index / (sampleCount - 1))),
       });
     }
     return this.createRibbonGeometry(ribbonPaths);
@@ -409,8 +395,6 @@ export class LinkShaft extends THREE.Group {
   private createRibbonGeometry(paths: Array<{
     points: THREE.Vector3[];
     innerRadii: number[];
-    spreadScales?: number[];
-    tipFalloffs?: number[];
     capStart?: boolean;
     capEnd?: boolean;
   }>) {
@@ -420,21 +404,17 @@ export class LinkShaft extends THREE.Group {
     const radii: number[] = [];
     const innerRadii: number[] = [];
     const coreRatios: number[] = [];
-    const spreadScales: number[] = [];
     const capGroupsByVertex: number[] = [];
     const capEnds: number[] = [];
     const capFractions: number[] = [];
     const capRadialFactors: number[] = [];
     const falloffs: number[] = [];
-    const tipFalloffs: number[] = [];
     const indices: number[] = [];
     const capGroups: RibbonCapGroup[] = [];
     let vertexCount = 0;
 
     const preparedPaths = paths.flatMap(path => {
       if (path.points.length < 2) return [];
-      const pathSpreadScales = path.spreadScales ?? path.points.map(() => 1);
-      const pathTipFalloffs = path.tipFalloffs ?? path.points.map(() => 0);
       const distances = [0];
       for (let pointIndex = 1; pointIndex < path.points.length; pointIndex++) {
         distances.push(distances[pointIndex - 1] + path.points[pointIndex].distanceTo(path.points[pointIndex - 1]));
@@ -459,15 +439,11 @@ export class LinkShaft extends THREE.Group {
           return {
             point: path.points[index - 1].clone().lerp(path.points[index], amount),
             innerRadius: THREE.MathUtils.lerp(path.innerRadii[index - 1], path.innerRadii[index], amount),
-            spreadScale: THREE.MathUtils.lerp(pathSpreadScales[index - 1], pathSpreadScales[index], amount),
-            tipFalloff: THREE.MathUtils.lerp(pathTipFalloffs[index - 1], pathTipFalloffs[index], amount),
           };
         }
         return {
           point: path.points[path.points.length - 1].clone(),
           innerRadius: path.innerRadii[path.innerRadii.length - 1],
-          spreadScale: pathSpreadScales[pathSpreadScales.length - 1],
-          tipFalloff: pathTipFalloffs[pathTipFalloffs.length - 1],
         };
       };
       const preparedPoints = [pointAtDistance(startDistance)];
@@ -476,8 +452,6 @@ export class LinkShaft extends THREE.Group {
           preparedPoints.push({
             point: path.points[index],
             innerRadius: path.innerRadii[index],
-            spreadScale: pathSpreadScales[index],
-            tipFalloff: pathTipFalloffs[index],
           });
         }
       }
@@ -489,8 +463,6 @@ export class LinkShaft extends THREE.Group {
       return [{
         points: preparedPoints.map(item => item.point),
         innerRadii: preparedPoints.map(item => item.innerRadius),
-        spreadScales: preparedPoints.map(item => item.spreadScale),
-        tipFalloffs: preparedPoints.map(item => item.tipFalloff),
         totalLength,
         startCap: path.capStart && startCapLength > 1e-10
           ? { tip: path.points[0], radius: requestedStartCap }
@@ -548,8 +520,6 @@ export class LinkShaft extends THREE.Group {
         const point = path.points[pointIndex];
         const tangent = pathTangents[pointIndex];
         const innerRadius = path.innerRadii[pointIndex];
-        const spreadScale = path.spreadScales[pointIndex];
-        const tipFalloff = path.tipFalloffs[pointIndex];
         const capEnd = pointIndex === 0 && path.startCap
           ? -1
           : pointIndex === path.points.length - 1 && path.endCap
@@ -559,16 +529,14 @@ export class LinkShaft extends THREE.Group {
           centers.push(point.x, point.y, point.z);
           tangents.push(tangent.x, tangent.y, tangent.z);
           sides.push(side);
-          radii.push(innerRadius + this.glowSpread * spreadScale * falloff);
+          radii.push(innerRadius + this.glowSpread * falloff);
           innerRadii.push(innerRadius);
           coreRatios.push(0);
-          spreadScales.push(spreadScale);
           capGroupsByVertex.push(capEnd === 0 ? -1 : capGroupIndex);
           capEnds.push(capEnd);
           capFractions.push(capEnd === 0 ? 0 : 1);
           capRadialFactors.push(0);
           falloffs.push(falloff);
-          tipFalloffs.push(tipFalloff);
           vertexCount++;
         }
       }
@@ -606,13 +574,11 @@ export class LinkShaft extends THREE.Group {
           radii.push(cap.radius * Math.abs(sideOffset));
           innerRadii.push(path.innerRadii[endpointIndex]);
           coreRatios.push(0);
-          spreadScales.push(1);
           capGroupsByVertex.push(capGroupIndex);
           capEnds.push(capEnd);
           capFractions.push(1 - Math.cos(angle));
           capRadialFactors.push(Math.abs(sideOffset));
           falloffs.push(1);
-          tipFalloffs.push(0);
           arcVertices.push(vertexCount++);
         }
         arcVertices.push(firstVertex + endpointIndex * 3 + 2);
@@ -634,13 +600,11 @@ export class LinkShaft extends THREE.Group {
     geometry.setAttribute("ribbonRadius", new THREE.Float32BufferAttribute(radii, 1));
     geometry.setAttribute("ribbonInnerRadius", new THREE.Float32BufferAttribute(innerRadii, 1));
     geometry.setAttribute("glowCoreRatio", new THREE.Float32BufferAttribute(coreRatios, 1));
-    geometry.setAttribute("glowSpreadScale", new THREE.Float32BufferAttribute(spreadScales, 1));
     geometry.setAttribute("ribbonCapGroup", new THREE.Float32BufferAttribute(capGroupsByVertex, 1));
     geometry.setAttribute("ribbonCapEnd", new THREE.Float32BufferAttribute(capEnds, 1));
     geometry.setAttribute("ribbonCapFraction", new THREE.Float32BufferAttribute(capFractions, 1));
     geometry.setAttribute("ribbonCapRadialFactor", new THREE.Float32BufferAttribute(capRadialFactors, 1));
     geometry.setAttribute("glowFalloff", new THREE.Float32BufferAttribute(falloffs, 1));
-    geometry.setAttribute("glowTipFalloff", new THREE.Float32BufferAttribute(tipFalloffs, 1));
     geometry.setIndex(indices);
     geometry.userData.ribbonCapGroups = capGroups;
     this.updateRibbonPositions(geometry, null);
@@ -687,14 +651,13 @@ export class LinkShaft extends THREE.Group {
     const radii = geometry.getAttribute("ribbonRadius") as THREE.BufferAttribute | undefined;
     const innerRadii = geometry.getAttribute("ribbonInnerRadius") as THREE.BufferAttribute | undefined;
     const coreRatios = geometry.getAttribute("glowCoreRatio") as THREE.BufferAttribute | undefined;
-    const spreadScales = geometry.getAttribute("glowSpreadScale") as THREE.BufferAttribute | undefined;
     const falloffs = geometry.getAttribute("glowFalloff") as THREE.BufferAttribute | undefined;
     const capGroupsByVertex = geometry.getAttribute("ribbonCapGroup") as THREE.BufferAttribute | undefined;
     const capEnds = geometry.getAttribute("ribbonCapEnd") as THREE.BufferAttribute | undefined;
     const capFractions = geometry.getAttribute("ribbonCapFraction") as THREE.BufferAttribute | undefined;
     const capRadialFactors = geometry.getAttribute("ribbonCapRadialFactor") as THREE.BufferAttribute | undefined;
     if (
-      !positions || !centers || !tangents || !sides || !radii || !innerRadii || !coreRatios || !spreadScales
+      !positions || !centers || !tangents || !sides || !radii || !innerRadii || !coreRatios
       || !falloffs || !capGroupsByVertex || !capEnds || !capFractions || !capRadialFactors
     ) return;
 
@@ -794,14 +757,12 @@ export class LinkShaft extends THREE.Group {
         )
         : this.glowSpread;
       const innerRadius = innerRadii.getX(index);
-      const spreadScale = spreadScales.getX(index);
       const capRadialFactor = capRadialFactors.getX(index);
       const isCapArcVertex = capGroup !== undefined && capEnd !== 0 && capFractions.getX(index) < 1;
-      const effectiveSpread = spread * spreadScale;
       const radius = isCapArcVertex
         ? capRadius * capRadialFactor
-        : innerRadius + effectiveSpread * falloffs.getX(index);
-      const outerRadius = innerRadius + effectiveSpread;
+        : innerRadius + spread * falloffs.getX(index);
+      const outerRadius = innerRadius + spread;
       coreRatios.setX(index, outerRadius > 0 ? innerRadius / outerRadius : 1);
       radii.setX(index, radius);
       this.offsetWorld.copy(this.centerWorld).addScaledVector(this.facingSide, sides.getX(index) * radius);

@@ -171,10 +171,7 @@ describe("3D edge shaft", () => {
       return projectedRadius - innerRadius * pixelsPerWorldUnit;
     };
 
-    const shaftCrossSectionCount = crossSections.filter(section => section.innerRadius === 1).length;
-    const shaftProgress = [0.1, 0.5, 0.9];
-    const spreads = shaftProgress.map(progress =>
-      measureSpreadAtProgress(progress * (shaftCrossSectionCount - 1) / (crossSections.length - 1)));
+    const spreads = [0.1, 0.5, 0.9].map(measureSpreadAtProgress);
     const maximum = Math.max(...spreads);
     const minimum = Math.min(...spreads);
     expect(maximum - minimum).toBeLessThanOrEqual(maximum * 0.05);
@@ -539,7 +536,7 @@ describe("3D edge shaft", () => {
     expect(boundsSize.y).toBeCloseTo(22);
     expect(boundsSize.z).toBeCloseTo(0);
     expect(tipRadii.length).toBeGreaterThan(0);
-    expect(Math.max(...tipRadii)).toBeCloseTo(0);
+    expect(Math.max(...tipRadii)).toBeCloseTo(6);
     expect(Math.max(...tipCenterRadii)).toBeCloseTo(0);
     expect(Math.max(...Array.from({ length: radii.count }, (_, index) => radii.getX(index)))).toBeCloseTo(11);
     shaft.dispose();
@@ -579,42 +576,30 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("narrows and fades the arrow halo toward its tip", () => {
+  it("keeps the arrow halo around the full tapered arrow silhouette", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
-    shaft.update(start, end, null, 10, 20);
+    shaft.update(start, end, null, 10, 20, 6, 4);
 
     const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
     const centers = glow.geometry.getAttribute("ribbonCenter");
     const sides = glow.geometry.getAttribute("ribbonSide");
-    const spreadScales = glow.geometry.getAttribute("glowSpreadScale");
-    const tipFalloffs = glow.geometry.getAttribute("glowTipFalloff");
-    expect(spreadScales).toBeDefined();
-    if (!centers || !sides || !spreadScales || !tipFalloffs) {
+    const radii = glow.geometry.getAttribute("ribbonRadius");
+    expect(radii).toBeDefined();
+    if (!centers || !sides || !radii) {
       shaft.dispose();
       return;
     }
 
-    const arrowBaseIndex = Array.from({ length: centers.count }, (_, index) => index)
-      .find(index => Math.abs(centers.getX(index) - 170) < 1e-5 && sides.getX(index) === 0);
-    const arrowTipIndex = Array.from({ length: centers.count }, (_, index) => index)
-      .find(index => Math.abs(centers.getX(index) - 190) < 1e-5 && sides.getX(index) === 0);
-    expect(arrowBaseIndex).toBeDefined();
-    expect(arrowTipIndex).toBeDefined();
-    if (arrowBaseIndex === undefined || arrowTipIndex === undefined) {
-      shaft.dispose();
-      return;
-    }
-
-    expect(spreadScales.getX(arrowBaseIndex)).toBeCloseTo(1);
-    expect(spreadScales.getX(arrowTipIndex)).toBeCloseTo(0);
-    expect(tipFalloffs.getX(arrowBaseIndex)).toBeCloseTo(1);
-    expect(tipFalloffs.getX(arrowTipIndex)).toBeCloseTo(0);
-    expect(Array.from({ length: centers.count }, (_, index) => index)
-      .filter(index => centers.getX(index) < 160)
-      .every(index => tipFalloffs.getX(index) === 0)).toBe(true);
+    const tipOuterRadii = Array.from({ length: centers.count }, (_, index) => index)
+      .filter(index => centers.getX(index) > 186 - 1e-5 && sides.getX(index) !== 0)
+      .map(index => radii.getX(index));
+    expect(tipOuterRadii.length).toBeGreaterThan(0);
+    expect(Math.max(...tipOuterRadii)).toBeCloseTo(6);
+    expect(glow.geometry.getAttribute("glowTipFalloff")).toBeUndefined();
     const shader = (glow.material as THREE.ShaderMaterial).fragmentShader;
-    expect(shader).toContain("glowOpacity * radialFalloff * tipFalloff");
+    expect(shader).toContain("glowOpacity * radialFalloff");
+    expect(shader).not.toContain("tipFalloff");
     shaft.dispose();
   });
 
