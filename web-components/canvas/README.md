@@ -4,9 +4,9 @@
 
 A standalone web component for visualizing FalkorDB graphs using force-directed layouts.
 
-> **Canvas 0.5.0 includes breaking API changes.** Renderer-specific settings and
+> **Canvas 1.0.0 includes breaking API changes.** Renderer-specific settings and
 > operations are now grouped under `twoD` and `threeD`; legacy flat names are
-> removed. Follow the [0.5.0 migration guide](./MIGRATION-v0.5.0.md) before
+> removed. Follow the [1.0.0 migration guide](./MIGRATION-v1.0.0.md) before
 > upgrading.
 
 ## Features
@@ -677,7 +677,7 @@ after the final Canvas release is not supported. Coordinate disposal with other
 owners; if a resource must remain usable independently, provide an independent
 copy of every needed resource. Resources hidden outside the returned object's
 traversed geometry/material graph remain caller-owned. See the
-[0.5.0 migration guide](./MIGRATION-v0.5.0.md#custom-threejs-visual-lifecycle)
+[1.0.0 migration guide](./MIGRATION-v1.0.0.md#custom-threejs-visual-lifecycle)
 for the full ownership contract and lifecycle tests.
 
 ## Utility Functions
