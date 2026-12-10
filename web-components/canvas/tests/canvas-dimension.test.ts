@@ -2321,7 +2321,7 @@ describe("3D scene objects", () => {
     expect(bridgesDashGap).toBe(false);
   });
 
-  it("uses the same shader opacity for the shaft and arrow halo", async () => {
+  it("uses one shader for the complete shaft and arrow halo", async () => {
     const canvas = await canvasIn3D();
     canvas.setConfig({ isLinkSelected: () => true });
     const link = canvas.getGraphData().links[0];
@@ -2337,11 +2337,11 @@ describe("3D scene objects", () => {
       end: { x: 100, y: 0, z: 0 },
     }, link);
 
-    const shaftGlow = shaft.getObjectByName("selected-link-glow") as Mesh<BufferGeometry, ShaderMaterial>;
-    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as Mesh<BufferGeometry, ShaderMaterial>;
-    expect(shaftGlow.material.uniforms.glowOpacity.value).toBeGreaterThan(0);
-    expect(arrowGlow.material.uniforms.glowOpacity.value).toBe(shaftGlow.material.uniforms.glowOpacity.value);
-    expect(arrowGlow.material.uniforms.glowColor.value.getHex()).toBe(shaftGlow.material.uniforms.glowColor.value.getHex());
+    const glow = shaft.getObjectByName("selected-link-glow") as Mesh<BufferGeometry, ShaderMaterial>;
+    expect(glow.material.uniforms.glowOpacity.value).toBeGreaterThan(0);
+    expect(glow.material.uniforms.glowColor.value.getHex()).toBeGreaterThan(0);
+    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(1);
+    expect(shaft.getObjectByName("selected-link-arrow-glow")).toBeUndefined();
   });
 
   it("allocates 3D link glow layers only while selected", async () => {
@@ -3359,10 +3359,11 @@ describe("3D custom renderers and links", () => {
 
     const arrowTip = curve?.getPoint(arrowHeadDistance / pathLength)
       ?? new Vector3(arrowHeadDistance, 0, 0);
-    const arrowGlow = shaft.getObjectByName("selected-link-arrow-glow") as Mesh;
-    const arrowGlowBounds = new Box3().setFromBufferAttribute(arrowGlow.geometry.getAttribute("position"));
-    expect(arrowGlowBounds.containsPoint(arrowTail)).toBe(true);
-    expect(arrowGlowBounds.containsPoint(arrowTip)).toBe(true);
+    const glow = shaft.getObjectByName("selected-link-glow") as Mesh;
+    const glowBounds = new Box3().setFromBufferAttribute(glow.geometry.getAttribute("position"));
+    expect(glowBounds.containsPoint(arrowTail)).toBe(true);
+    expect(glowBounds.containsPoint(arrowTip)).toBe(true);
+    expect(shaft.getObjectByName("selected-link-arrow-glow")).toBeUndefined();
   });
 
   it("applies configured and selected world-unit widths to dashed links", async () => {
