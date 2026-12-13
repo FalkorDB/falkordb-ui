@@ -2318,7 +2318,7 @@ describe("3D scene objects", () => {
     expect(shaft.getObjectByName("selected-link-glow")).toBeUndefined();
   });
 
-  it("keeps node glows depth-tested while allowing selected link glow over nodes", async () => {
+  it("uses node-style depth occlusion for selected link glow", async () => {
     const canvas = await canvasIn3D();
     const node = canvas.getGraphData().nodes[0];
     const link = canvas.getGraphData().links[0];
@@ -2353,7 +2353,7 @@ describe("3D scene objects", () => {
     expect(linkShader.side).toBe(DoubleSide);
     expect(nodeMaterial.depthTest).toBe(true);
     expect(shaft.material.depthTest).toBe(true);
-    expect(linkShader.depthTest).toBe(false);
+    expect(linkShader.depthTest).toBe(true);
     expect(linkShader.depthWrite).toBe(false);
   });
 

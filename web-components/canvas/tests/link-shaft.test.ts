@@ -809,14 +809,14 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("renders the unified link halo as a double-sided overlay without depth writes", () => {
+  it("keeps the camera-facing link silhouette depth-tested without depth writes", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
 
     const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
     expect(glow.material.side).toBe(THREE.DoubleSide);
-    expect(glow.material.depthTest).toBe(false);
+    expect(glow.material.depthTest).toBe(true);
     expect(glow.material.depthWrite).toBe(false);
     expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(1);
     shaft.dispose();
@@ -891,7 +891,7 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("uses a non-depth-tested link halo while preserving the node material", () => {
+  it("uses the node silhouette shader for the depth-tested link halo", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -902,7 +902,7 @@ describe("3D edge shaft", () => {
     expect(Array.from(positions.array).every(Number.isFinite)).toBe(true);
 
     const material = glow.material as THREE.ShaderMaterial;
-    expect(material.depthTest).toBe(false);
+    expect(material.depthTest).toBe(true);
     expect(material.depthWrite).toBe(false);
     expect(material.uniforms.glowOpacity?.value).toBeCloseTo(0.72);
     expect(material.uniforms.glowColor?.value.getHexString()).toBe("3b82f6");

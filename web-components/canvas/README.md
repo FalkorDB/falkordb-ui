@@ -502,10 +502,11 @@ See [the interactive example](./examples/falkordb-canvas.example.html) for switc
 ### Selection and paint order
 
 `isNodeSelected` and `isLinkSelected` control selection styling. Both renderers
-paint links and arrowheads, node bodies, selection glows, node borders, node
-captions, then link titles. A selected link glow can therefore cross a node
-body without covering its border or caption; selecting a link does not raise it
-above node content.
+paint selected-link glows before links and arrowheads, followed by node bodies,
+node selection glows, node borders, node captions, then link titles. In 2D,
+link and node bodies occlude the selected-link glow; in 3D, depth testing keeps
+the camera-facing halo behind graph geometry. Selecting a link does not raise
+it above node content.
 
 Within links and nodes independently, unselected elements paint in ascending ID
 order. Selected elements paint after unselected ones, ordered by selection

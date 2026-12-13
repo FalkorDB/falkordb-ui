@@ -2968,21 +2968,28 @@ describe("ordered 2D frame rendering", () => {
     resetForceGraphMockState();
   });
 
-  it("paints link bodies, node bodies, glows, borders, captions, and titles in order", () => {
+  it("paints link glow behind link and node bodies, then foreground details", () => {
     const canvas = createCanvas();
     canvas.setConfig({
       width: 800,
       height: 600,
       captionsKeys: [["name", true]],
       showPropertyKeyPrefix: false,
+      isNodeSelected: node => node.id === 3,
       isLinkSelected: () => true,
       largeGraph: { enabled: false, skipLabelsAtLowZoom: false, skipLinkLabelsAtLowZoom: false },
+      nodeStyle: {
+        selectedGlowOpacity: 0.8,
+        selectedGlowSpread: 6,
+        expansionGlow: { duration: 0 },
+      },
       linkStyle: { selectedGlowOpacity: 0.8, selectedGlowSpread: 6 },
     });
     canvas.setData({
       nodes: [
         { id: 1, labels: ["A"], visible: true, color: "#f00", size: 20, data: { name: "NODE_CAPTION" } },
         { id: 2, labels: ["B"], visible: true, color: "#0f0", size: 20, data: { name: "TARGET" } },
+        { id: 3, labels: ["C"], visible: true, color: "#00f", size: 20, data: { name: "CROSSING" } },
       ],
       links: [{
         id: 1,
@@ -2997,38 +3004,46 @@ describe("ordered 2D frame rendering", () => {
 
     const instance = getLastInstance();
     const { nodes, links } = canvas.getGraphData();
-    Object.assign(nodes[0], { x: -80, y: 0 });
-    Object.assign(nodes[1], { x: 0, y: 0 });
+    Object.assign(nodes[0], { x: -100, y: 0 });
+    Object.assign(nodes[1], { x: 100, y: 0 });
+    Object.assign(nodes[2], { x: 0, y: 0 });
     const link = links[0];
     const events: string[] = [];
     const ctx = createCtxSpy();
     ctx.stroke.mockImplementation(() => {
       events.push(
         ctx.shadowBlur > 0 || (typeof ctx.strokeStyle !== "string" && ctx.strokeStyle !== link.color)
-          ? "glow"
+          ? "link-glow"
           : ctx.strokeStyle === link.color ? "link-body" : "border",
       );
     });
     ctx.fill.mockImplementation(() => {
-      if (ctx.fillStyle === nodes[0].color) events.push("node-body");
+      if (typeof ctx.fillStyle !== "string") {
+        events.push("node-glow");
+      } else if (nodes.some(node => ctx.fillStyle === node.color)) {
+        events.push("node-body");
+      }
     });
     ctx.fillText.mockImplementation((text: string) => {
       events.push(text === "LINK_TITLE" ? "title" : "caption");
     });
 
     instance.callbacks.onRenderFramePre?.(ctx, 1);
-    instance.callbacks.nodeCanvasObject!(nodes[0], ctx);
-    instance.callbacks.nodeCanvasObject!(nodes[1], ctx);
+    nodes.forEach(node => instance.callbacks.nodeCanvasObject!(node, ctx));
     instance.callbacks.linkCanvasObject!(link, ctx, 1);
     instance.callbacks.onRenderFramePost?.(ctx, 1);
 
     const indexOf = (event: string) => events.indexOf(event);
     expect(ctx.fillText).toHaveBeenCalled();
-    expect(events).toEqual(expect.arrayContaining(["caption", "title"]));
+    expect(events).toEqual(expect.arrayContaining(["link-glow", "node-glow", "caption", "title"]));
+    expect(indexOf("link-glow")).toBeLessThan(indexOf("link-body"));
+    expect(indexOf("link-glow")).toBeLessThan(indexOf("node-body"));
     expect(indexOf("link-body")).toBeLessThan(indexOf("node-body"));
-    expect(indexOf("node-body")).toBeLessThan(indexOf("glow"));
-    expect(indexOf("glow")).toBeLessThan(indexOf("border"));
-    expect(indexOf("border")).toBeLessThan(indexOf("caption"));
+    expect(indexOf("node-body")).toBeLessThan(indexOf("node-glow"));
+    const nodeGlowIndex = indexOf("node-glow");
+    const borderIndex = events.findIndex((event, index) => event === "border" && index > nodeGlowIndex);
+    expect(nodeGlowIndex).toBeLessThan(borderIndex);
+    expect(borderIndex).toBeLessThan(indexOf("caption"));
     expect(indexOf("caption")).toBeLessThan(indexOf("title"));
     canvas.remove();
   });

@@ -2484,9 +2484,9 @@ class FalkorDBCanvas extends HTMLElement {
       });
     };
 
+    for (const id of this.orderedFrameLinkIds) paintLink(id, "glow");
     for (const id of this.orderedFrameLinkIds) paintLink(id, "body");
     for (const id of this.orderedFrameNodeIds) paintNode(id, "body");
-    for (const id of this.orderedFrameLinkIds) paintLink(id, "glow");
     for (const id of this.orderedFrameNodeIds) paintNode(id, "glow");
     for (const id of this.orderedFrameNodeIds) paintNode(id, "border");
     for (const id of this.orderedFrameNodeIds) paintNode(id, "caption");

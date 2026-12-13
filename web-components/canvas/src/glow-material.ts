@@ -112,7 +112,7 @@ export function createLinkGlowMaterial(): THREE.ShaderMaterial {
     `,
     side: THREE.DoubleSide,
     transparent: true,
-    depthTest: false,
+    depthTest: true,
     depthWrite: false,
   });
 }

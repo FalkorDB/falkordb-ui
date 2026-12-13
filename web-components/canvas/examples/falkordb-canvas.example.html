@@ -928,7 +928,7 @@
     <!-- ===== Status Bar ===== -->
     <footer class="status-bar">
       <div id="selected-info" aria-live="polite">
-        <span class="status-item">Select a link crossing a node; Ctrl/Shift-click to multi-select and inspect the layer order.</span>
+        <span class="status-item">Select a link crossing a node; compare glow occlusion in 2D and 3D.</span>
       </div>
       <span id="footer-message" aria-live="polite"></span>
       <span id="zoom-info"></span>
@@ -1645,7 +1645,7 @@
       }
       const visibleEntries = entries.length > 0
         ? entries
-        : ['Select a link crossing a node; Ctrl/Shift-click to multi-select and inspect the layer order.'];
+        : ['Select a link crossing a node; compare glow occlusion in 2D and 3D.'];
       info.replaceChildren(...visibleEntries.map((entry) => {
         const item = document.createElement('span');
         item.className = 'status-item';

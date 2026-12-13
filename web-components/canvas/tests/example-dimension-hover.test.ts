@@ -205,7 +205,7 @@ describe("interactive example dimensions and hover", () => {
     expect(node.expand[0]).toBe(false);
     expect(example.getRefreshCount()).toBe(2);
     expect(example.getFooterText()).toBe(
-      "Select a link crossing a node; Ctrl/Shift-click to multi-select and inspect the layer order.",
+      "Select a link crossing a node; compare glow occlusion in 2D and 3D.",
     );
   });
 
@@ -575,7 +575,7 @@ describe("interactive example dimensions and hover", () => {
     ) as () => void;
     emptyStateUpdate();
     expect(emptyFooter.children.map(item => item.textContent)).toEqual([
-      "Select a link crossing a node; Ctrl/Shift-click to multi-select and inspect the layer order.",
+      "Select a link crossing a node; compare glow occlusion in 2D and 3D.",
     ]);
   });
 
