@@ -599,6 +599,49 @@ describe("viewport culling", () => {
     expect(ctx.moveTo).not.toHaveBeenCalled();
     expect(ctx.quadraticCurveTo).not.toHaveBeenCalled();
   });
+
+  it("culls offscreen nodes and links before ordered frame painting", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { viewportPadding: 0 },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0f0", data: {} },
+        { id: 3, labels: ["C"], visible: true, color: "#00f", data: {} },
+      ],
+      links: [{
+        id: 1,
+        relationship: "OFFSCREEN",
+        source: 2,
+        target: 3,
+        visible: true,
+        color: "#888",
+        data: {},
+      }],
+    });
+
+    const instance = getLastInstance();
+    setupInstanceDimensions(instance);
+    const { nodes, links } = canvas.getGraphData();
+    Object.assign(nodes[0], { x: 0, y: 0, size: 6 });
+    Object.assign(nodes[1], { x: -5000, y: -5000, size: 6 });
+    Object.assign(nodes[2], { x: -4000, y: -4000, size: 6 });
+    triggerZoom({ k: 1, x: 0, y: 0 });
+
+    const ctx = createCtxSpy();
+    instance.callbacks.onRenderFramePre?.(ctx, 1);
+    nodes.forEach((node) => instance.callbacks.nodeCanvasObject!(node, ctx));
+    links.forEach((link) => instance.callbacks.linkCanvasObject!(link, ctx, 1));
+    instance.callbacks.onRenderFramePost?.(ctx, 1);
+
+    expect(ctx.arc).toHaveBeenCalledTimes(2);
+    expect(ctx.quadraticCurveTo).not.toHaveBeenCalled();
+    canvas.remove();
+  });
 });
 
 describe("low-zoom draw skipping", () => {

@@ -382,6 +382,36 @@ class FalkorDBCanvas extends HTMLElement {
 
   private linkOrderDirty = true;
 
+  private selectionObservationDirty = true;
+
+  private collectingOrderedFrame = false;
+
+  private stagedFrameNodes = new Map<number, {
+    node: GraphNode;
+    isSelected?: boolean;
+    isDimmed?: boolean;
+  }>();
+
+  private stagedFrameLinks = new Map<number, {
+    link: GraphLink;
+    isSelected?: boolean;
+    isDimmed?: boolean;
+    isSourceSelected?: boolean;
+    isTargetSelected?: boolean;
+  }>();
+
+  private cachedFrameNodeOrder: readonly GraphNode[] | null = null;
+
+  private cachedFrameLinkOrder: readonly GraphLink[] | null = null;
+
+  private cachedVisibleFrameNodeIds = new Set<number>();
+
+  private cachedVisibleFrameLinkIds = new Set<number>();
+
+  private orderedFrameNodeIds: readonly number[] = [];
+
+  private orderedFrameLinkIds: readonly number[] = [];
+
   // Keeps hover/click/drag working where canvas fingerprinting protection
   // scrambles force-graph's colour-picking. Nodes are painted over links.
   // Each layer's bounds let the fallback skip objects far from the pointer;
@@ -1744,6 +1774,7 @@ class FalkorDBCanvas extends HTMLElement {
   private triggerRender() {
     this.nodeOrderDirty = true;
     this.linkOrderDirty = true;
+    this.selectionObservationDirty = true;
     // Restyle also wakes an idle 3D renderer for the updated objects.
     if (this.graph3d) {
       this.graph3d.restyle();
@@ -1831,6 +1862,7 @@ class FalkorDBCanvas extends HTMLElement {
           this.log('Container resized to:', width, 'x', height);
           this.graph.width(width).height(height);
           this.recomputeCullingBoundsIfNeeded();
+          this.selectionObservationDirty = true;
         }
       }
     });
@@ -1882,6 +1914,7 @@ class FalkorDBCanvas extends HTMLElement {
     this.linkSelectionOrder.prune(this.data.links);
     this.nodeOrderDirty = true;
     this.linkOrderDirty = true;
+    this.selectionObservationDirty = true;
   }
 
   /**
@@ -2088,14 +2121,14 @@ class FalkorDBCanvas extends HTMLElement {
     return FalkorDBCanvas.overlaps(this.nodeExtent(node), this.cullingBounds);
   }
 
-  private isNodeInRenderBounds(node: GraphNode): boolean {
+  private isNodeInRenderBounds(node: GraphNode, isSelectedOverride?: boolean): boolean {
     if (!this.cullingBounds) return true;
     const { selectedGlowSpread, selectedGlowOpacity, expansionGlow } = this.config.nodeStyle;
     const spread = Math.max(
       selectedGlowOpacity > 0 ? selectedGlowSpread : 0,
       expansionGlow.opacity > 0 ? expansionGlow.spread * expansionGlow.spreadScale : 0,
     );
-    const hasSelectedGlow = this.config.isNodeSelected?.(node)
+    const hasSelectedGlow = (isSelectedOverride ?? (this.config.isNodeSelected?.(node) ?? false))
       && selectedGlowSpread > 0
       && selectedGlowOpacity > 0;
     const selectedGlowRadius = hasSelectedGlow
@@ -2116,8 +2149,13 @@ class FalkorDBCanvas extends HTMLElement {
     }, this.cullingBounds);
   }
 
-  private outsideCaptionLayout(node: GraphNode, position: Exclude<Required<TwoDNodeStyleConfig>['captionPosition'], 'inside'>) {
-    const strokeWidth = this.config.isNodeSelected?.(node)
+  private outsideCaptionLayout(
+    node: GraphNode,
+    position: Exclude<Required<TwoDNodeStyleConfig>['captionPosition'], 'inside'>,
+    isSelected?: boolean,
+  ) {
+    const selected = isSelected ?? (this.config.isNodeSelected?.(node) ?? false);
+    const strokeWidth = selected
       ? this.config.nodeStyle.strokeWidthSelected
       : this.config.nodeStyle.strokeWidthUnselected;
     const offset = node.size + strokeWidth + this.config.nodeStyle.captionGap;
@@ -2131,14 +2169,19 @@ class FalkorDBCanvas extends HTMLElement {
     }
   }
 
-  private isOutsideCaptionInCullingBounds(node: GraphNode, ctx: CanvasRenderingContext2D): boolean {
+  private isOutsideCaptionInCullingBounds(
+    node: GraphNode,
+    ctx: CanvasRenderingContext2D,
+    isSelectedOverride?: boolean,
+  ): boolean {
     const { captionPosition, fontFamily, fontWeightSelected, fontWeightUnselected } = this.config.nodeStyle;
     const captionFontSize = this.config.nodeStyle.captionFontSize;
     const { skipLabelsAtLowZoom, lowZoomThreshold } = this.config.largeGraph;
     if (!this.cullingBounds || captionPosition === "inside" || (skipLabelsAtLowZoom && this.cullingZoom <= lowZoomThreshold)) return false;
-    const { x, y, align, baseline } = this.outsideCaptionLayout(node, captionPosition);
+    const isSelected = isSelectedOverride ?? (this.config.isNodeSelected?.(node) ?? false);
+    const { x, y, align, baseline } = this.outsideCaptionLayout(node, captionPosition, isSelected);
     const text = node.displayName[0] || getNodeDisplayText(node, this.config.captionsKeys, this.config.showPropertyKeyPrefix);
-    const font = `${this.config.isNodeSelected?.(node) ? fontWeightSelected : fontWeightUnselected} ${captionFontSize}px ${fontFamily}`;
+    const font = `${isSelected ? fontWeightSelected : fontWeightUnselected} ${captionFontSize}px ${fontFamily}`;
     let cached = this.outsideCaptionMetrics.get(node.id);
     if (!cached || cached.text !== text || cached.font !== font || cached.align !== align || cached.baseline !== baseline) {
       ctx.save();
@@ -2303,23 +2346,175 @@ class FalkorDBCanvas extends HTMLElement {
     return FalkorDBCanvas.borderDistance(node, borderRadius, 3 * u * t * t * d, -3 * u * u * t * d);
   }
 
-  private drawNode(node: GraphNode, ctx: CanvasRenderingContext2D) {
+  private beginOrderedFrame() {
+    this.collectingOrderedFrame = true;
+    this.stagedFrameNodes.clear();
+    this.stagedFrameLinks.clear();
+  }
+
+  private stageNodeForOrderedFrame(node: GraphNode, ctx: CanvasRenderingContext2D) {
+    if (!this.config.node) {
+      this.cullingContext = ctx;
+      node.x ??= 0;
+      node.y ??= 0;
+      const selectedForCulling = this.selectionObservationDirty
+        ? true
+        : this.getNodeSelectionState(node.id).selected;
+      if (
+        this.config.largeGraph?.enabled
+        && !this.isNodeInRenderBounds(node, selectedForCulling)
+        && !this.isOutsideCaptionInCullingBounds(node, ctx, selectedForCulling)
+      ) return;
+    }
+
+    this.stagedFrameNodes.set(node.id, { node });
+  }
+
+  private stageLinkForOrderedFrame(link: GraphLink) {
+    if (!this.config.link) {
+      const { source, target } = link;
+      if (source.x === undefined || source.y === undefined || target.x === undefined || target.y === undefined) {
+        source.x = 0;
+        source.y = 0;
+        target.x = 0;
+        target.y = 0;
+      }
+      if (this.config.largeGraph?.enabled && !this.isLinkInCullingBounds(link)) return;
+    }
+
+    this.stagedFrameLinks.set(link.id, { link });
+  }
+
+  private sameIdSet(first: Set<number>, second: Set<number>) {
+    if (first.size !== second.size) return false;
+    for (const id of first) {
+      if (!second.has(id)) return false;
+    }
+    return true;
+  }
+
+  private drawOrderedFrame(ctx: CanvasRenderingContext2D, globalScale: number) {
+    this.collectingOrderedFrame = false;
+
+    const candidateNodeIds = new Set(this.stagedFrameNodes.keys());
+    const candidateLinkIds = new Set(this.stagedFrameLinks.keys());
+    const candidateSetChanged = !this.sameIdSet(this.cachedVisibleFrameNodeIds, candidateNodeIds)
+      || !this.sameIdSet(this.cachedVisibleFrameLinkIds, candidateLinkIds);
+    if (this.selectionObservationDirty || candidateSetChanged) {
+      this.observeNodeSelections([...this.stagedFrameNodes.values()].map(({ node }) => node));
+      this.observeLinkSelections([...this.stagedFrameLinks.values()].map(({ link }) => link));
+      this.selectionObservationDirty = false;
+    }
+
+    for (const record of this.stagedFrameNodes.values()) {
+      const { node } = record;
+      record.isSelected = this.getNodeSelectionState(node.id).selected;
+      record.isDimmed = this.config.dimmed === true && (this.config.isNodeDimmed?.(node) ?? false);
+      if (
+        !this.config.node
+        && this.config.largeGraph?.enabled
+        && !this.isNodeInRenderBounds(node, record.isSelected)
+        && !this.isOutsideCaptionInCullingBounds(node, ctx, record.isSelected)
+      ) this.stagedFrameNodes.delete(node.id);
+    }
+    for (const record of this.stagedFrameLinks.values()) {
+      const { link } = record;
+      record.isSelected = this.getLinkSelectionState(link.id).selected;
+      record.isDimmed = this.config.dimmed === true && (this.config.isLinkDimmed?.(link) ?? false);
+      record.isSourceSelected = this.getNodeSelectionState(link.source.id).selected;
+      record.isTargetSelected = this.getNodeSelectionState(link.target.id).selected;
+    }
+
+    const visibleNodeIds = new Set(this.stagedFrameNodes.keys());
+    const visibleLinkIds = new Set(this.stagedFrameLinks.keys());
+    const orderedNodes = this.getOrderedNodes();
+    const orderedLinks = this.getOrderedLinks();
+    if (
+      orderedNodes !== this.cachedFrameNodeOrder
+      || orderedLinks !== this.cachedFrameLinkOrder
+      || !this.sameIdSet(this.cachedVisibleFrameNodeIds, visibleNodeIds)
+      || !this.sameIdSet(this.cachedVisibleFrameLinkIds, visibleLinkIds)
+    ) {
+      this.cachedFrameNodeOrder = orderedNodes;
+      this.cachedFrameLinkOrder = orderedLinks;
+      this.cachedVisibleFrameNodeIds = visibleNodeIds;
+      this.cachedVisibleFrameLinkIds = visibleLinkIds;
+      this.orderedFrameNodeIds = orderedNodes
+        .filter(({ id }) => visibleNodeIds.has(id))
+        .map(({ id }) => id);
+      this.orderedFrameLinkIds = orderedLinks
+        .filter(({ id }) => visibleLinkIds.has(id))
+        .map(({ id }) => id);
+    }
+
+    const paintNode = (id: number, stage: "body" | "glow" | "border" | "caption") => {
+      const record = this.stagedFrameNodes.get(id);
+      if (!record) return;
+      if (this.config.node) {
+        if (stage !== "body") return;
+        this.config.node.nodeCanvasObject(record.node, ctx);
+        const [, expandTime] = record.node.expand;
+        const expandAge = Date.now() - expandTime.getTime();
+        const glowDuration = this.config.nodeStyle.expansionGlow.duration;
+        if (expandAge < glowDuration) {
+          this.scheduleGlowRender(record.node.id, Math.min(100, glowDuration - expandAge));
+        }
+        return;
+      }
+      this.drawNode(record.node, ctx, stage, {
+        skipCulling: true,
+        isSelected: record.isSelected,
+        isDimmed: record.isDimmed,
+      });
+    };
+
+    const paintLink = (id: number, stage: "body" | "glow" | "title") => {
+      const record = this.stagedFrameLinks.get(id);
+      if (!record) return;
+      if (this.config.link) {
+        if (stage === "body") this.config.link.linkCanvasObject(record.link, ctx, globalScale);
+        return;
+      }
+      this.drawLink(record.link, ctx, globalScale, stage, {
+        skipCulling: true,
+        isSelected: record.isSelected,
+        isDimmed: record.isDimmed,
+        isSourceSelected: record.isSourceSelected,
+        isTargetSelected: record.isTargetSelected,
+      });
+    };
+
+    for (const id of this.orderedFrameLinkIds) paintLink(id, "body");
+    for (const id of this.orderedFrameNodeIds) paintNode(id, "body");
+    for (const id of this.orderedFrameLinkIds) paintLink(id, "glow");
+    for (const id of this.orderedFrameNodeIds) paintNode(id, "glow");
+    for (const id of this.orderedFrameNodeIds) paintNode(id, "border");
+    for (const id of this.orderedFrameNodeIds) paintNode(id, "caption");
+    for (const id of this.orderedFrameLinkIds) paintLink(id, "title");
+  }
+
+  private drawNode(
+    node: GraphNode,
+    ctx: CanvasRenderingContext2D,
+    stage: "all" | "body" | "glow" | "border" | "caption" = "all",
+    frameState?: { skipCulling?: boolean; isSelected?: boolean; isDimmed?: boolean },
+  ) {
     this.cullingContext = ctx;
 
     const nodeX = node.x ??= 0;
     const nodeY = node.y ??= 0;
 
     // Viewport culling: skip nodes that are entirely outside the visible area.
-    if (this.config.largeGraph?.enabled && !this.isNodeInRenderBounds(node) && !this.isOutsideCaptionInCullingBounds(node, ctx)) return;
+    if (!frameState?.skipCulling && this.config.largeGraph?.enabled && !this.isNodeInRenderBounds(node) && !this.isOutsideCaptionInCullingBounds(node, ctx)) return;
 
     // Focus mode dimming: reduce opacity for nodes outside the focused set.
-    const isDimmed = this.config.dimmed === true && (this.config.isNodeDimmed?.(node) ?? false);
+    const isDimmed = frameState?.isDimmed ?? (this.config.dimmed === true && (this.config.isNodeDimmed?.(node) ?? false));
     if (isDimmed) {
       ctx.save();
       ctx.globalAlpha = this.config.dimOpacity ?? 0.15;
     }
 
-    const isSelected = this.config.isNodeSelected?.(node) ?? false;
+    const isSelected = frameState?.isSelected ?? (this.config.isNodeSelected?.(node) ?? false);
     ctx.lineWidth = isSelected ? this.config.nodeStyle.strokeWidthSelected : this.config.nodeStyle.strokeWidthUnselected;
     ctx.strokeStyle = node.borderColor ?? this.config.foregroundColor;
     ctx.fillStyle = node.color;
@@ -2365,34 +2560,45 @@ class FalkorDBCanvas extends HTMLElement {
       ctx.restore();
     };
 
-    if (isSelected && !expansionGlowActive && selectedGlowSpread > 0 && selectedGlowOpacity > 0) {
-      drawRadialGlow(
-        selectedGlowColor,
-        selectedGlowOpacity,
-        getTwoDSelectedNodeGlowSpread(selectedGlowSpread, this.cullingZoom),
-        selectedGlowOpacity,
-        false,
-        true,
-      );
+    if (stage === "all" || stage === "glow") {
+      if (isSelected && !expansionGlowActive && selectedGlowSpread > 0 && selectedGlowOpacity > 0) {
+        drawRadialGlow(
+          selectedGlowColor,
+          selectedGlowOpacity,
+          getTwoDSelectedNodeGlowSpread(selectedGlowSpread, this.cullingZoom),
+          selectedGlowOpacity,
+          false,
+          true,
+        );
+      }
+
+      // Draw glow after expand/collapse state change
+      if (expansionGlowActive) {
+        const progress = Math.max(0, expandAge) / glowDuration;
+        drawRadialGlow(
+          expansionGlow.color,
+          expansionGlow.opacity * (1 - progress),
+          expansionGlowSpread,
+          expansionGlow.opacity,
+        );
+        this.scheduleGlowRender(node.id, Math.min(100, glowDuration - expandAge));
+      }
     }
 
-    // Draw glow after expand/collapse state change
-    if (expansionGlowActive) {
-      const progress = Math.max(0, expandAge) / glowDuration;
-      drawRadialGlow(
-        expansionGlow.color,
-        expansionGlow.opacity * (1 - progress),
-        expansionGlowSpread,
-        expansionGlow.opacity,
-      );
-      this.scheduleGlowRender(node.id, Math.min(100, glowDuration - expandAge));
+    if (stage === "all" || stage === "border") {
+      this.traceNodeShape(node, ctx, radius);
+      ctx.stroke();
     }
 
-    this.traceNodeShape(node, ctx, radius);
-    ctx.stroke();
+    if (stage === "all" || stage === "body") {
+      this.traceNodeShape(node, ctx, node.size);
+      ctx.fill();
+    }
 
-    this.traceNodeShape(node, ctx, node.size);
-    ctx.fill();
+    if (stage === "body" || stage === "glow" || stage === "border") {
+      if (isDimmed) ctx.restore();
+      return;
+    }
 
     // Low-zoom optimisation: skip labels when zoomed out beyond threshold.
     // lowZoomThreshold is the zoom level below which details are hidden (e.g. 0.5 = skip at half zoom).
@@ -2415,7 +2621,7 @@ class FalkorDBCanvas extends HTMLElement {
       node.displayName = [text, ""];
       ctx.fillStyle = this.config.foregroundColor;
       ctx.font = `${nodeFontWeight} ${nodeStyle.captionFontSize}px ${nodeStyle.fontFamily}`;
-      const { x, y, align, baseline } = this.outsideCaptionLayout(node, nodeStyle.captionPosition);
+      const { x, y, align, baseline } = this.outsideCaptionLayout(node, nodeStyle.captionPosition, isSelected);
       ctx.textAlign = align;
       ctx.textBaseline = baseline;
       ctx.fillText(text, x, y);
@@ -2544,6 +2750,8 @@ class FalkorDBCanvas extends HTMLElement {
     source: GraphNode,
     target: GraphNode,
     link: GraphLink,
+    isSourceSelected?: boolean,
+    isTargetSelected?: boolean,
   ): number {
     const { selectedGlowColor, selectedGlowOpacity, selectedGlowSpread } = this.config.linkStyle;
     if (!isSelected || selectedGlowOpacity <= 0 || selectedGlowSpread <= 0) return 0;
@@ -2564,7 +2772,9 @@ class FalkorDBCanvas extends HTMLElement {
     this.clipLinkGlowAtUnselectedEndpoints(ctx, [
       { node: source, directionX: sourceControl.x - path.start.x, directionY: sourceControl.y - path.start.y },
       { node: target, directionX: targetControl.x - path.end.x, directionY: targetControl.y - path.end.y },
-    ], outerRadius);
+    ], outerRadius, (node) => node.id === source.id
+      ? (isSourceSelected ?? (this.config.isNodeSelected?.(node) ?? false))
+      : (isTargetSelected ?? (this.config.isNodeSelected?.(node) ?? false)));
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.shadowColor = "rgba(0, 0, 0, 0)";
@@ -2801,6 +3011,7 @@ class FalkorDBCanvas extends HTMLElement {
     ctx: CanvasRenderingContext2D,
     endpoints: Array<{ node: GraphNode; directionX: number; directionY: number }>,
     glowRadius: number,
+    isNodeSelected: (node: GraphNode) => boolean = (node) => this.config.isNodeSelected?.(node) ?? false,
   ) {
     if (typeof ctx.getTransform !== "function" || !ctx.canvas.width || !ctx.canvas.height) return;
     const uniqueEndpoints = endpoints.length > 1 && endpoints[0].node.id === endpoints[1].node.id
@@ -2832,7 +3043,7 @@ class FalkorDBCanvas extends HTMLElement {
 
     let hasEndpointClip = false;
     for (const { node, directionX, directionY } of uniqueEndpoints) {
-      if (this.config.isNodeSelected?.(node) || node.x === undefined || node.y === undefined) continue;
+      if (isNodeSelected(node) || node.x === undefined || node.y === undefined) continue;
       const directionLength = Math.hypot(directionX, directionY);
       if (directionLength === 0) continue;
       traceCanvasBounds();
@@ -2905,7 +3116,19 @@ class FalkorDBCanvas extends HTMLElement {
     ctx.restore();
   }
 
-  private drawLink(link: GraphLink, ctx: CanvasRenderingContext2D, globalScale: number) {
+  private drawLink(
+    link: GraphLink,
+    ctx: CanvasRenderingContext2D,
+    globalScale: number,
+    stage: "all" | "body" | "glow" | "title" = "all",
+    frameState?: {
+      skipCulling?: boolean;
+      isSelected?: boolean;
+      isDimmed?: boolean;
+      isSourceSelected?: boolean;
+      isTargetSelected?: boolean;
+    },
+  ) {
     const start = link.source;
     const end = link.target;
 
@@ -2919,11 +3142,11 @@ class FalkorDBCanvas extends HTMLElement {
     // Viewport culling: skip links whose visual extent is entirely outside the
     // visible area.  The check is conservative (convex-hull AABB) so it never
     // produces false negatives.
-    if (this.config.largeGraph?.enabled && !this.isLinkInCullingBounds(link)) return;
+    if (!frameState?.skipCulling && this.config.largeGraph?.enabled && !this.isLinkInCullingBounds(link)) return;
     const originalLineDash = ctx.getLineDash();
 
     // Focus mode dimming: reduce opacity for links outside the focused set.
-    const isLinkDimmed = this.config.dimmed === true && (this.config.isLinkDimmed?.(link) ?? false);
+    const isLinkDimmed = frameState?.isDimmed ?? (this.config.dimmed === true && (this.config.isLinkDimmed?.(link) ?? false));
     if (isLinkDimmed) {
       ctx.save();
       ctx.globalAlpha = this.config.dimOpacity ?? 0.15;
@@ -2933,7 +3156,9 @@ class FalkorDBCanvas extends HTMLElement {
     let textY;
     let angle;
 
-    const isLinkSelected = this.config.isLinkSelected?.(link) ?? false;
+    const isLinkSelected = frameState?.isSelected ?? (this.config.isLinkSelected?.(link) ?? false);
+    const isSourceSelected = frameState?.isSourceSelected ?? (this.config.isNodeSelected?.(start) ?? false);
+    const isTargetSelected = frameState?.isTargetSelected ?? (this.config.isNodeSelected?.(end) ?? false);
     // Link sizes live on the link itself (mirroring node.size); a selected link
     // is drawn at double width/arrow size so selection stays visible.
     const emphasis = isLinkSelected ? LINK_SELECTED_SCALE : 1;
@@ -2962,11 +3187,13 @@ class FalkorDBCanvas extends HTMLElement {
       const d = (link.curve2D || 0) * nodeSize * this.config.linkStyle.selfLoopCurveFactor;
 
       ctx.lineWidth = lineWidth / globalScale;
-      if (this.config.linkLineDash) ctx.setLineDash(this.config.linkLineDash(link));
+      if ((stage === "all" || stage === "body" || stage === "glow") && this.config.linkLineDash) {
+        ctx.setLineDash(this.config.linkLineDash(link));
+      }
 
       // The visible outer edge of the node border is nodeSize + strokeWidth
       // (stroke is centered on nodeSize + strokeWidth/2, so outer edge = nodeSize + strokeWidth).
-      const nodeStrokeWidth = this.config.isNodeSelected?.(start) ? this.config.nodeStyle.strokeWidthSelected : this.config.nodeStyle.strokeWidthUnselected;
+      const nodeStrokeWidth = isSourceSelected ? this.config.nodeStyle.strokeWidthSelected : this.config.nodeStyle.strokeWidthUnselected;
       const borderRadius = nodeSize + nodeStrokeWidth + this.edgeGap;
 
       // Bezier parametric form: Bx(t)=sx+3(1-t)t²d, By(t)=sy-3(1-t)²td.
@@ -3013,42 +3240,48 @@ class FalkorDBCanvas extends HTMLElement {
           control2: { x: start.x + d, y: start.y },
           end: { x: start.x!, y: start.y! },
         };
-      pendingArrowPathLength = this.strokeSelectedLinkGlow(
-        ctx,
-        globalScale,
-        isLinkSelected,
-        glowPath,
-        start,
-        end,
-        link,
-      );
-
-      ctx.strokeStyle = link.color;
-      ctx.beginPath();
-      ctx.moveTo(start.x, start.y);
-      if (canReachBorder) {
-        // Clip the bezier stroke at tLine using De Casteljau subdivision so the
-        // stroke stops at the arrowhead base and does not continue through it.
-        // Split control points for the [0, tLine] segment:
-        //   CP1 = (sx,             sy - tLine*d)
-        //   CP2 = (sx + tLine²*d,  sy - 2*tLine*(1-tLine)*d)
-        //   End = B(tLine) = (lineEndX, lineEndY)
-        ctx.bezierCurveTo(
-          start.x,
-          start.y - tLine * d,
-          start.x + tLine * tLine * d,
-          start.y - 2 * tLine * uLine * d,
-          lineEndX,
-          lineEndY,
+      if (stage === "all" || stage === "glow") {
+        pendingArrowPathLength = this.strokeSelectedLinkGlow(
+          ctx,
+          globalScale,
+          isLinkSelected,
+          glowPath,
+          start,
+          end,
+          link,
+          isSourceSelected,
+          isTargetSelected,
         );
-      } else {
-        // d is too small to reach the node border — draw the full self-loop
-        // back to the source node (t=1.0) so the loop is always complete.
-        // Full bezier: P0=(sx,sy), P1=(sx,sy-d), P2=(sx+d,sy), P3=(sx,sy)
-        ctx.bezierCurveTo(start.x, start.y - d, start.x + d, start.y, start.x, start.y);
       }
-      ctx.stroke();
-      ctx.setLineDash([]);
+
+      if (stage === "all" || stage === "body") {
+        ctx.strokeStyle = link.color;
+        ctx.beginPath();
+        ctx.moveTo(start.x, start.y);
+        if (canReachBorder) {
+          // Clip the bezier stroke at tLine using De Casteljau subdivision so the
+          // stroke stops at the arrowhead base and does not continue through it.
+          // Split control points for the [0, tLine] segment:
+          //   CP1 = (sx,             sy - tLine*d)
+          //   CP2 = (sx + tLine²*d,  sy - 2*tLine*(1-tLine)*d)
+          //   End = B(tLine) = (lineEndX, lineEndY)
+          ctx.bezierCurveTo(
+            start.x,
+            start.y - tLine * d,
+            start.x + tLine * tLine * d,
+            start.y - 2 * tLine * uLine * d,
+            lineEndX,
+            lineEndY,
+          );
+        } else {
+          // d is too small to reach the node border — draw the full self-loop
+          // back to the source node (t=1.0) so the loop is always complete.
+          // Full bezier: P0=(sx,sy), P1=(sx,sy-d), P2=(sx+d,sy), P3=(sx,sy)
+          ctx.bezierCurveTo(start.x, start.y - d, start.x + d, start.y, start.x, start.y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       // Tangent at tArrow (direction the curve travels toward the node)
       const tdx = 3 * d * tArrow * (2 - 3 * tArrow);
@@ -3124,7 +3357,7 @@ class FalkorDBCanvas extends HTMLElement {
       const ceY = controlY - end.y;
       const borderRadius = FalkorDBCanvas.borderDistance(
         end,
-        endNodeSize + (this.config.isNodeSelected?.(end) ? this.config.nodeStyle.strokeWidthSelected : this.config.nodeStyle.strokeWidthUnselected) + this.edgeGap,
+        endNodeSize + (isTargetSelected ? this.config.nodeStyle.strokeWidthSelected : this.config.nodeStyle.strokeWidthUnselected) + this.edgeGap,
         ceX,
         ceY,
       );
@@ -3150,7 +3383,7 @@ class FalkorDBCanvas extends HTMLElement {
       const csY = controlY - start.y;
       const srcBorderRadius = FalkorDBCanvas.borderDistance(
         start,
-        startNodeSize + (this.config.isNodeSelected?.(start)
+        startNodeSize + (isSourceSelected
           ? this.config.nodeStyle.strokeWidthSelected
           : this.config.nodeStyle.strokeWidthUnselected) + this.edgeGap,
         csX,
@@ -3174,22 +3407,28 @@ class FalkorDBCanvas extends HTMLElement {
       const subCtrlX = (1 - tLinePrime) * gapStartX + tLinePrime * newP1X;
       const subCtrlY = (1 - tLinePrime) * gapStartY + tLinePrime * newP1Y;
 
-      ctx.setLineDash(this.config.linkLineDash?.(link) ?? []);
-      pendingArrowPathLength = this.strokeSelectedLinkGlow(ctx, globalScale, isLinkSelected, {
-        kind: "quadratic",
-        start: { x: gapStartX, y: gapStartY },
-        control: { x: subCtrlX, y: subCtrlY },
-        end: { x: lineEndX, y: lineEndY },
-      }, start, end, link);
+      if (stage === "all" || stage === "body" || stage === "glow") {
+        ctx.setLineDash(this.config.linkLineDash?.(link) ?? []);
+      }
+      if (stage === "all" || stage === "glow") {
+        pendingArrowPathLength = this.strokeSelectedLinkGlow(ctx, globalScale, isLinkSelected, {
+          kind: "quadratic",
+          start: { x: gapStartX, y: gapStartY },
+          control: { x: subCtrlX, y: subCtrlY },
+          end: { x: lineEndX, y: lineEndY },
+        }, start, end, link, isSourceSelected, isTargetSelected);
+      }
 
-      ctx.strokeStyle = link.color;
-      ctx.lineWidth = lineWidth / globalScale;
+      if (stage === "all" || stage === "body") {
+        ctx.strokeStyle = link.color;
+        ctx.lineWidth = lineWidth / globalScale;
 
-      ctx.beginPath();
-      ctx.moveTo(gapStartX, gapStartY);
-      ctx.quadraticCurveTo(subCtrlX, subCtrlY, lineEndX, lineEndY);
-      ctx.stroke();
-      ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(gapStartX, gapStartY);
+        ctx.quadraticCurveTo(subCtrlX, subCtrlY, lineEndX, lineEndY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       const atx = 2 * uArrow * (controlX - start.x) + 2 * tArrow * (end.x - controlX);
       const aty = 2 * uArrow * (controlY - start.y) + 2 * tArrow * (end.y - controlY);
@@ -3202,57 +3441,63 @@ class FalkorDBCanvas extends HTMLElement {
       }
     }
 
-    ctx.font = isLinkSelected ? `${this.config.linkStyle.fontWeightSelected} ${fontSize}px ${this.config.linkStyle.fontFamily}` : `${this.config.linkStyle.fontWeightUnselected} ${fontSize}px ${this.config.linkStyle.fontFamily}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
+    if (stage === "all" || stage === "title") {
+      ctx.font = isLinkSelected ? `${this.config.linkStyle.fontWeightSelected} ${fontSize}px ${this.config.linkStyle.fontFamily}` : `${this.config.linkStyle.fontWeightUnselected} ${fontSize}px ${this.config.linkStyle.fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
 
-    if (!skipLinkLabels) {
-      const cacheKey = `${link.relationship}_${isLinkSelected ? "700" : "400"}_${fontSize}`;
-      let cached = this.relationshipsTextCache.get(cacheKey);
+      if (!skipLinkLabels) {
+        const cacheKey = `${link.relationship}_${isLinkSelected ? "700" : "400"}_${fontSize}`;
+        let cached = this.relationshipsTextCache.get(cacheKey);
 
-      if (!cached) {
-        const metrics = ctx.measureText(link.relationship);
-        const bgPadding = this.config.linkStyle.labelBackgroundPadding;
+        if (!cached) {
+          const metrics = ctx.measureText(link.relationship);
+          const bgPadding = this.config.linkStyle.labelBackgroundPadding;
 
-        cached = {
-          textWidth: metrics.width + bgPadding * 2,
-          textHeight: fontSize + bgPadding * 2,
-        };
-        this.relationshipsTextCache.set(cacheKey, cached);
+          cached = {
+            textWidth: metrics.width + bgPadding * 2,
+            textHeight: fontSize + bgPadding * 2,
+          };
+          this.relationshipsTextCache.set(cacheKey, cached);
+        }
+
+        const { textWidth, textHeight } = cached;
+
+        ctx.save();
+        ctx.translate(textX, textY);
+        ctx.rotate(angle);
+
+        ctx.fillStyle = this.config.backgroundColor;
+        ctx.fillRect(
+          -textWidth / 2,
+          -textHeight / 2,
+          textWidth,
+          textHeight
+        );
+
+        ctx.fillStyle = getContrastTextColor(this.config.backgroundColor, this.config.interaction.contrastThreshold);
+        ctx.fillText(link.relationship, 0, 0);
+        ctx.restore();
       }
-
-      const { textWidth, textHeight } = cached;
-
-      ctx.save();
-      ctx.translate(textX, textY);
-      ctx.rotate(angle);
-
-      ctx.fillStyle = this.config.backgroundColor;
-      ctx.fillRect(
-        -textWidth / 2,
-        -textHeight / 2,
-        textWidth,
-        textHeight
-      );
-
-      ctx.fillStyle = getContrastTextColor(this.config.backgroundColor, this.config.interaction.contrastThreshold);
-      ctx.fillText(link.relationship, 0, 0);
-      ctx.restore();
     }
 
     // Draw arrowhead last so it always appears on top of the label background.
     if (pendingArrow) {
-      this.strokeSelectedLinkArrowGlow(
-        ctx,
-        pendingArrow,
-        isLinkSelected,
-        globalScale,
-        end,
-        pendingArrowPathLength,
-      );
-      ctx.fillStyle = link.color;
-      this.traceLinkArrow(ctx, pendingArrow);
-      ctx.fill();
+      if (stage === "all" || stage === "glow") {
+        this.strokeSelectedLinkArrowGlow(
+          ctx,
+          pendingArrow,
+          isLinkSelected,
+          globalScale,
+          end,
+          pendingArrowPathLength,
+        );
+      }
+      if (stage === "all" || stage === "body") {
+        ctx.fillStyle = link.color;
+        this.traceLinkArrow(ctx, pendingArrow);
+        ctx.fill();
+      }
     }
 
     ctx.setLineDash(originalLineDash);
@@ -3445,13 +3690,22 @@ class FalkorDBCanvas extends HTMLElement {
       })
       .onZoom((transform: Transform) => {
         this.updateCullingBounds(transform);
+        this.selectionObservationDirty = true;
         this.config.eventHandlers?.onZoom?.(transform);
       })
       .onEngineStop(() => {
         this.handleEngineStop();
         this.config.eventHandlers?.onEngineStop?.();
       })
+      .onRenderFramePre(() => this.beginOrderedFrame())
+      .onRenderFramePost((ctx: CanvasRenderingContext2D, globalScale: number) => {
+        this.drawOrderedFrame(ctx, globalScale);
+      })
       .nodeCanvasObject((node: GraphNode, ctx: CanvasRenderingContext2D) => {
+        if (this.collectingOrderedFrame) {
+          this.stageNodeForOrderedFrame(node, ctx);
+          return;
+        }
         if (this.config.node) {
           this.config.node.nodeCanvasObject(node, ctx);
           // Schedule re-render if the node has an active glow (expand/collapse animation)
@@ -3466,6 +3720,10 @@ class FalkorDBCanvas extends HTMLElement {
         }
       })
       .linkCanvasObject((link: GraphLink, ctx: CanvasRenderingContext2D, globalScale: number) => {
+        if (this.collectingOrderedFrame) {
+          this.stageLinkForOrderedFrame(link);
+          return;
+        }
         if (this.config.link) {
           this.config.link.linkCanvasObject(link, ctx, globalScale);
         } else {

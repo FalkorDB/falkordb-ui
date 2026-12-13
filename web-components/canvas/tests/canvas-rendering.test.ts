@@ -2961,3 +2961,171 @@ describe("linkPointerAreaPaint", () => {
     expect(ctx.stroke).toHaveBeenCalled();
   });
 });
+
+describe("ordered 2D frame rendering", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+    resetForceGraphMockState();
+  });
+
+  it("paints link bodies, node bodies, glows, borders, captions, and titles in order", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      captionsKeys: [["name", true]],
+      showPropertyKeyPrefix: false,
+      isLinkSelected: () => true,
+      largeGraph: { enabled: false, skipLabelsAtLowZoom: false, skipLinkLabelsAtLowZoom: false },
+      linkStyle: { selectedGlowOpacity: 0.8, selectedGlowSpread: 6 },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#f00", size: 20, data: { name: "NODE_CAPTION" } },
+        { id: 2, labels: ["B"], visible: true, color: "#0f0", size: 20, data: { name: "TARGET" } },
+      ],
+      links: [{
+        id: 1,
+        relationship: "LINK_TITLE",
+        source: 1,
+        target: 2,
+        visible: true,
+        color: "#888",
+        data: {},
+      }],
+    });
+
+    const instance = getLastInstance();
+    const { nodes, links } = canvas.getGraphData();
+    Object.assign(nodes[0], { x: -80, y: 0 });
+    Object.assign(nodes[1], { x: 0, y: 0 });
+    const link = links[0];
+    const events: string[] = [];
+    const ctx = createCtxSpy();
+    ctx.stroke.mockImplementation(() => {
+      events.push(
+        ctx.shadowBlur > 0 || (typeof ctx.strokeStyle !== "string" && ctx.strokeStyle !== link.color)
+          ? "glow"
+          : ctx.strokeStyle === link.color ? "link-body" : "border",
+      );
+    });
+    ctx.fill.mockImplementation(() => {
+      if (ctx.fillStyle === nodes[0].color) events.push("node-body");
+    });
+    ctx.fillText.mockImplementation((text: string) => {
+      events.push(text === "LINK_TITLE" ? "title" : "caption");
+    });
+
+    instance.callbacks.onRenderFramePre?.(ctx, 1);
+    instance.callbacks.nodeCanvasObject!(nodes[0], ctx);
+    instance.callbacks.nodeCanvasObject!(nodes[1], ctx);
+    instance.callbacks.linkCanvasObject!(link, ctx, 1);
+    instance.callbacks.onRenderFramePost?.(ctx, 1);
+
+    const indexOf = (event: string) => events.indexOf(event);
+    expect(ctx.fillText).toHaveBeenCalled();
+    expect(events).toEqual(expect.arrayContaining(["caption", "title"]));
+    expect(indexOf("link-body")).toBeLessThan(indexOf("node-body"));
+    expect(indexOf("node-body")).toBeLessThan(indexOf("glow"));
+    expect(indexOf("glow")).toBeLessThan(indexOf("border"));
+    expect(indexOf("border")).toBeLessThan(indexOf("caption"));
+    expect(indexOf("caption")).toBeLessThan(indexOf("title"));
+    canvas.remove();
+  });
+
+  it("uses cached per-type selection order and rebuilds when visible items change", () => {
+    const canvas = createCanvas();
+    const selectedIds = new Set([2]);
+    const isNodeSelected = vi.fn((node: { id: number }) => selectedIds.has(node.id));
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      isNodeSelected,
+      largeGraph: { enabled: false },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 2, labels: ["B"], visible: true, color: "#f00", size: 20, data: {} },
+        { id: 1, labels: ["A"], visible: true, color: "#0f0", size: 20, data: {} },
+      ],
+      links: [],
+    });
+
+    const instance = getLastInstance();
+    const nodes = canvas.getGraphData().nodes;
+    const originalNodes = [...nodes];
+    const originalIndexes = nodes.map(({ index }) => index);
+    const paint = (frameNodes: typeof nodes) => {
+      const fills: string[] = [];
+      const ctx = createCtxSpy();
+      ctx.fill.mockImplementation(() => {
+        if (ctx.fillStyle === "#f00" || ctx.fillStyle === "#0f0") fills.push(ctx.fillStyle);
+      });
+      instance.callbacks.onRenderFramePre?.(ctx, 1);
+      for (const node of frameNodes) instance.callbacks.nodeCanvasObject!(node, ctx);
+      instance.callbacks.onRenderFramePost?.(ctx, 1);
+      return fills;
+    };
+
+    expect(paint(nodes)).toEqual(["#0f0", "#f00"]);
+    expect(isNodeSelected).toHaveBeenCalledTimes(2);
+
+    selectedIds.add(1);
+    canvas.setConfig({ isNodeSelected });
+    expect(paint(nodes)).toEqual(["#f00", "#0f0"]);
+    expect(isNodeSelected).toHaveBeenCalledTimes(4);
+    expect(paint(nodes)).toEqual(["#f00", "#0f0"]);
+    expect(isNodeSelected).toHaveBeenCalledTimes(4);
+
+    expect(paint([nodes[0]])).toEqual(["#f00"]);
+    expect(isNodeSelected).toHaveBeenCalledTimes(5);
+    expect(paint([nodes[0]])).toEqual(["#f00"]);
+    expect(isNodeSelected).toHaveBeenCalledTimes(5);
+    expect(canvas.getGraphData().nodes).toEqual(originalNodes);
+    expect(canvas.getGraphData().nodes[0]).toBe(originalNodes[0]);
+    expect(canvas.getGraphData().nodes[1]).toBe(originalNodes[1]);
+    expect(canvas.getGraphData().nodes.map(({ index }) => index)).toEqual(originalIndexes);
+    canvas.remove();
+  });
+
+  it("invokes each custom renderer once during an ordered frame", () => {
+    const nodeRenderer = vi.fn();
+    const linkRenderer = vi.fn();
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      twoD: {
+        node: { nodeCanvasObject: nodeRenderer, nodePointerAreaPaint: vi.fn() },
+        link: { linkCanvasObject: linkRenderer, linkPointerAreaPaint: vi.fn() },
+      },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0f0", data: {} },
+      ],
+      links: [{
+        id: 1,
+        relationship: "REL",
+        source: 1,
+        target: 2,
+        visible: true,
+        color: "#888",
+        data: {},
+      }],
+    });
+
+    const instance = getLastInstance();
+    const { nodes, links } = canvas.getGraphData();
+    const ctx = createCtxSpy();
+    instance.callbacks.onRenderFramePre?.(ctx, 1);
+    nodes.forEach((node) => instance.callbacks.nodeCanvasObject!(node, ctx));
+    links.forEach((link) => instance.callbacks.linkCanvasObject!(link, ctx, 1));
+    instance.callbacks.onRenderFramePost?.(ctx, 1);
+
+    expect(nodeRenderer).toHaveBeenCalledTimes(2);
+    expect(linkRenderer).toHaveBeenCalledTimes(1);
+    canvas.remove();
+  });
+});
