@@ -204,7 +204,9 @@ describe("interactive example dimensions and hover", () => {
     example.toggleNodeExpansion(node);
     expect(node.expand[0]).toBe(false);
     expect(example.getRefreshCount()).toBe(2);
-    expect(example.getFooterText()).toBe("Click on a node or link to see details");
+    expect(example.getFooterText()).toBe(
+      "Select a link crossing a node; Ctrl/Shift-click to multi-select and inspect the layer order.",
+    );
   });
 
   it("toggles Ctrl/Shift selections and replaces mixed selections on ordinary clicks", () => {
@@ -218,7 +220,9 @@ describe("interactive example dimensions and hover", () => {
       example.handleLinkClick(link, { shiftKey: true });
 
       expect(example.getSelectedElements()).toEqual([node, link]);
-      expect(example.getFooterText()).toBe("Selected: Node 1, LINK_1");
+      expect(example.getFooterText()).toBe(
+        "Selected: Node 1, LINK_1\nPaint order: links/arrows → nodes → glows → borders → captions → titles; later selections rise only within their own type.",
+      );
       expect(example.getCanvasConfig().isNodeSelected(node)).toBe(true);
       expect(example.getCanvasConfig().isLinkSelected(link)).toBe(true);
 
@@ -531,6 +535,7 @@ describe("interactive example dimensions and hover", () => {
     expect(footer.children.map(item => item.textContent)).toEqual([
       "Hovered node: Node 2",
       "Selected: Node 1, LINK_10",
+      "Paint order: links/arrows → nodes → glows → borders → captions → titles; later selections rise only within their own type.",
       "Expanded: Node 3",
     ]);
     node3.expand[0] = false;
@@ -538,6 +543,7 @@ describe("interactive example dimensions and hover", () => {
     expect(footer.children.map(item => item.textContent)).toEqual([
       "Hovered node: Node 2",
       "Selected: Node 1, LINK_10",
+      "Paint order: links/arrows → nodes → glows → borders → captions → titles; later selections rise only within their own type.",
     ]);
 
     const emptyFooter = {
@@ -569,7 +575,7 @@ describe("interactive example dimensions and hover", () => {
     ) as () => void;
     emptyStateUpdate();
     expect(emptyFooter.children.map(item => item.textContent)).toEqual([
-      "Click on a node or link to see details",
+      "Select a link crossing a node; Ctrl/Shift-click to multi-select and inspect the layer order.",
     ]);
   });
 

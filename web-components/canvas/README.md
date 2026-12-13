@@ -499,6 +499,20 @@ instead. Owned 2D callbacks include `nodeCanvasObject`, `linkCanvasObject`,
 
 See [the interactive example](./examples/falkordb-canvas.example.html) for switching between 2D and 3D and exploring the Canvas controls.
 
+### Selection and paint order
+
+`isNodeSelected` and `isLinkSelected` control selection styling. Both renderers
+paint links and arrowheads, node bodies, selection glows, node borders, node
+captions, then link titles. A selected link glow can therefore cross a node
+body without covering its border or caption; selecting a link does not raise it
+above node content.
+
+Within links and nodes independently, unselected elements paint in ascending ID
+order. Selected elements paint after unselected ones, ordered by selection
+recency (the most recently selected is on top); simultaneous selections use
+ascending ID as a tie-breaker. Selection order never moves an element above a
+higher cross-type layer.
+
 ### Data Types
 
 #### Node

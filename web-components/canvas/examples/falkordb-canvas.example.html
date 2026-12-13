@@ -928,7 +928,7 @@
     <!-- ===== Status Bar ===== -->
     <footer class="status-bar">
       <div id="selected-info" aria-live="polite">
-        <span class="status-item">Click on a node or link to see details</span>
+        <span class="status-item">Select a link crossing a node; Ctrl/Shift-click to multi-select and inspect the layer order.</span>
       </div>
       <span id="footer-message" aria-live="polite"></span>
       <span id="zoom-info"></span>
@@ -1632,6 +1632,12 @@
         ));
         entries.push(`Selected: ${selectedNames.join(', ')}`);
       }
+      if (
+        selectedElements.some(isLink)
+        && selectedElements.some((element) => !isLink(element))
+      ) {
+        entries.push('Paint order: links/arrows → nodes → glows → borders → captions → titles; later selections rise only within their own type.');
+      }
       const expandedNodes = canvas.getGraphData().nodes.filter((node) => node.expand?.[0]);
       if (expandedNodes.length > 0) {
         const expandedNames = expandedNodes.map((node) => node.data.name || node.id);
@@ -1639,7 +1645,7 @@
       }
       const visibleEntries = entries.length > 0
         ? entries
-        : ['Click on a node or link to see details'];
+        : ['Select a link crossing a node; Ctrl/Shift-click to multi-select and inspect the layer order.'];
       info.replaceChildren(...visibleEntries.map((entry) => {
         const item = document.createElement('span');
         item.className = 'status-item';
