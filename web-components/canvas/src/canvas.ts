@@ -53,6 +53,7 @@ import {
 } from "./canvas-utils.js";
 import { isForceLayout, pinAllNodes, unpinAllNodes, computeTreePositions, computeRadialPositions } from "./layouts.js";
 import { PointerHitFallback, type Bounds } from "./pointer-hit-fallback.js";
+import { SelectionOrderTracker } from "./selection-order.js";
 // Type-only: the 3D renderer and three.js are loaded on demand by setDimension.
 import type { Graph3D } from "./canvas-3d.js";
 
@@ -368,6 +369,18 @@ class FalkorDBCanvas extends HTMLElement {
   private resizeObserver: ResizeObserver | null = null;
 
   private data: GraphData = { nodes: [], links: [] };
+
+  private readonly nodeSelectionOrder = new SelectionOrderTracker<GraphNode>();
+
+  private readonly linkSelectionOrder = new SelectionOrderTracker<GraphLink>();
+
+  private orderedNodes: readonly GraphNode[] = [];
+
+  private orderedLinks: readonly GraphLink[] = [];
+
+  private nodeOrderDirty = true;
+
+  private linkOrderDirty = true;
 
   // Keeps hover/click/drag working where canvas fingerprinting protection
   // scrambles force-graph's colour-picking. Nodes are painted over links.
@@ -956,6 +969,12 @@ class FalkorDBCanvas extends HTMLElement {
     this.graph3d = new Graph3DRenderer(this.container, {
       get config() { return getConfig(); },
       get data() { return getData(); },
+      getOrderedNodes: () => this.getOrderedNodes(),
+      getOrderedLinks: () => this.getOrderedLinks(),
+      observeNodeSelections: (nodes: readonly GraphNode[]) => this.observeNodeSelections(nodes),
+      observeLinkSelections: (links: readonly GraphLink[]) => this.observeLinkSelections(links),
+      getNodeSelectionState: (id: number) => this.getNodeSelectionState(id),
+      getLinkSelectionState: (id: number) => this.getLinkSelectionState(id),
       log: (...args: unknown[]) => this.log(...args),
       setEngineStatus: (isRunning: boolean) => this.updateCanvasSimulationAttribute(isRunning),
     });
@@ -1230,6 +1249,9 @@ class FalkorDBCanvas extends HTMLElement {
     this.detachedCameraState = undefined;
     // Convert data and apply circular layout to new nodes only
     this.data = graphData;
+    this.nodeSelectionOrder.reset();
+    this.linkSelectionOrder.reset();
+    this.refreshSelectionOrder();
 
     // A full replacement can reuse node ids for different nodes, so drop
     // everything cached per id; pending glow repaints belong to the old graph.
@@ -1358,6 +1380,42 @@ class FalkorDBCanvas extends HTMLElement {
     return this.data;
   }
 
+  getOrderedNodes(): readonly GraphNode[] {
+    if (this.nodeOrderDirty) {
+      this.orderedNodes = this.nodeSelectionOrder.sort(this.data.nodes);
+      this.nodeOrderDirty = false;
+    }
+    return this.orderedNodes;
+  }
+
+  getOrderedLinks(): readonly GraphLink[] {
+    if (this.linkOrderDirty) {
+      this.orderedLinks = this.linkSelectionOrder.sort(this.data.links);
+      this.linkOrderDirty = false;
+    }
+    return this.orderedLinks;
+  }
+
+  observeNodeSelections(nodes: readonly GraphNode[]) {
+    if (this.nodeSelectionOrder.observe(nodes, (node) => this.config.isNodeSelected?.(node) ?? false)) {
+      this.nodeOrderDirty = true;
+    }
+  }
+
+  observeLinkSelections(links: readonly GraphLink[]) {
+    if (this.linkSelectionOrder.observe(links, (link) => this.config.isLinkSelected?.(link) ?? false)) {
+      this.linkOrderDirty = true;
+    }
+  }
+
+  getNodeSelectionState(id: number) {
+    return this.nodeSelectionOrder.getState(id);
+  }
+
+  getLinkSelectionState(id: number) {
+    return this.linkSelectionOrder.getState(id);
+  }
+
   /**
    * Trigger a repaint after in-place property mutations on nodes/links
    * (e.g. visibility, color, size, data attributes).
@@ -1424,6 +1482,7 @@ class FalkorDBCanvas extends HTMLElement {
     ).length - removedNodes;
 
     this.data = converted;
+    this.refreshSelectionOrder();
 
     // Invalidate display caches — reused nodes may have new color/size/data
     // that affects text wrapping or font sizing.
@@ -1683,6 +1742,8 @@ class FalkorDBCanvas extends HTMLElement {
   }
 
   private triggerRender() {
+    this.nodeOrderDirty = true;
+    this.linkOrderDirty = true;
     // Restyle also wakes an idle 3D renderer for the updated objects.
     if (this.graph3d) {
       this.graph3d.restyle();
@@ -1780,6 +1841,7 @@ class FalkorDBCanvas extends HTMLElement {
   private initGraph() {
     if (!this.container) return;
 
+    this.refreshSelectionOrder();
     this.log('Initializing force graph with', this.data.nodes.length, 'nodes and', this.data.links.length, 'links');
     this.calculateNodeDegree();
 
@@ -1813,6 +1875,13 @@ class FalkorDBCanvas extends HTMLElement {
     this.setupForces();
     if (this.detachedViewport) this.setTwoDViewport(this.detachedViewport);
     this.log('Force graph initialization complete');
+  }
+
+  private refreshSelectionOrder() {
+    this.nodeSelectionOrder.prune(this.data.nodes);
+    this.linkSelectionOrder.prune(this.data.links);
+    this.nodeOrderDirty = true;
+    this.linkOrderDirty = true;
   }
 
   /**

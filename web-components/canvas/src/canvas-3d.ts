@@ -13,6 +13,7 @@ import {
   ThreeDRenderState,
 } from "./canvas-types.js";
 import { ThreeDResourceTracker } from "./three-d-resource-tracker.js";
+import type { SelectionOrderState } from "./selection-order.js";
 import {
   ARROW_SIZE,
   LINK_DISTANCE,
@@ -139,6 +140,12 @@ type GraphSceneObject = THREE.Object3D & {
 export interface Graph3DHost {
   readonly config: InternalCanvasConfig;
   readonly data: GraphData;
+  getOrderedNodes(): readonly GraphNode[];
+  getOrderedLinks(): readonly GraphLink[];
+  observeNodeSelections(nodes: readonly GraphNode[]): void;
+  observeLinkSelections(links: readonly GraphLink[]): void;
+  getNodeSelectionState(id: number): SelectionOrderState;
+  getLinkSelectionState(id: number): SelectionOrderState;
   log(...args: unknown[]): void;
   setEngineStatus(isRunning: boolean): void;
 }
