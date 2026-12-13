@@ -26,6 +26,23 @@ describe("3D edge shaft", () => {
     return shaft;
   };
 
+  it("orders the canvas-owned shaft, glow, and label without changing custom children", () => {
+    const shaft = createGlowTestShaft();
+    const shaftBody = shaft.children.find(child => child instanceof THREE.Mesh)!;
+    const glow = shaft.getObjectByName("selected-link-glow")!;
+    const customChild = new THREE.Group();
+    customChild.renderOrder = 17;
+    shaft.add(customChild);
+
+    shaft.setRenderOrder(4, 8, 12);
+
+    expect(shaftBody.renderOrder).toBe(4);
+    expect(glow.renderOrder).toBe(8);
+    expect(shaft.label.renderOrder).toBe(12);
+    expect(customChild.renderOrder).toBe(17);
+    shaft.dispose();
+  });
+
   const updateGlowForCamera = (
     shaft: LinkShaft,
     camera: THREE.Camera,
@@ -106,15 +123,47 @@ describe("3D edge shaft", () => {
       const shaft = createGlowTestShaft();
       updateGlowForCamera(shaft, camera, createTestRenderer());
       const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+      const projectedStart = new THREE.Vector3(0, 0, 0).project(camera);
+      const projectedEnd = new THREE.Vector3(190, 0, 0).project(camera);
+      const projectedSpreadCap = Math.hypot(
+        (projectedEnd.x - projectedStart.x) * 400,
+        (projectedEnd.y - projectedStart.y) * 300,
+      ) * 0.1;
+      const expectedSpread = Math.min(
+        glowSpread * glowReferencePixelsPerWorldUnit * response,
+        projectedSpreadCap,
+      );
 
       expect(
         measureProjectedSpread(shaftGlow, camera, 600, 85),
-      ).toBeCloseTo(glowSpread * glowReferencePixelsPerWorldUnit * response, 1);
+      ).toBeCloseTo(expectedSpread, 1);
       expect(
         measureProjectedSpread(shaftGlow, camera, 600, 170),
-      ).toBeCloseTo(glowSpread * glowReferencePixelsPerWorldUnit * response, 1);
+      ).toBeCloseTo(expectedSpread, 1);
       shaft.dispose();
     }
+  });
+
+  it("caps short-link glow spread at 10% of projected link length", () => {
+    const camera = new THREE.PerspectiveCamera(60, 800 / 600, 0.1, 100_000);
+    camera.position.set(100, 0, 10_000);
+    camera.lookAt(100, 0, 0);
+    camera.updateMatrixWorld(true);
+
+    const shaft = createGlowTestShaft();
+    updateGlowForCamera(shaft, camera, createTestRenderer());
+    const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const projectedStart = new THREE.Vector3(0, 0, 0).project(camera);
+    const projectedEnd = new THREE.Vector3(190, 0, 0).project(camera);
+    const projectedLength = Math.hypot(
+      (projectedEnd.x - projectedStart.x) * 400,
+      (projectedEnd.y - projectedStart.y) * 300,
+    );
+
+    expect(measureProjectedSpread(glow, camera, 600, 85))
+      .toBeLessThanOrEqual(projectedLength * 0.1 + 0.1);
+    expect(glow.geometry.userData.ribbonCapGroups[0].scale).toBe(1);
+    shaft.dispose();
   });
 
   it("keeps projected glow spread even through a depth-varying straight link", () => {
@@ -760,14 +809,14 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("renders the unified link halo as a double-sided depth-tested mesh", () => {
+  it("renders the unified link halo as a double-sided overlay without depth writes", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
 
     const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
     expect(glow.material.side).toBe(THREE.DoubleSide);
-    expect(glow.material.depthTest).toBe(true);
+    expect(glow.material.depthTest).toBe(false);
     expect(glow.material.depthWrite).toBe(false);
     expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(1);
     shaft.dispose();
@@ -834,7 +883,7 @@ describe("3D edge shaft", () => {
     const secondBounds = render();
     const positions = glow.geometry.getAttribute("position");
 
-    expect(firstBounds.max.x - firstBounds.min.x).toBeGreaterThan(5);
+    expect(firstBounds.max.x - firstBounds.min.x).toBeCloseTo(2, 3);
     expect(firstBounds.max.z - firstBounds.min.z).toBeCloseTo(100, 3);
     expect(Array.from(positions.array).every(Number.isFinite)).toBe(true);
     expect(secondBounds.max.x - secondBounds.min.x).toBeCloseTo(firstBounds.max.x - firstBounds.min.x);
@@ -842,7 +891,7 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("uses one link-only falloff mesh while preserving node material", () => {
+  it("uses a non-depth-tested link halo while preserving the node material", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -853,13 +902,15 @@ describe("3D edge shaft", () => {
     expect(Array.from(positions.array).every(Number.isFinite)).toBe(true);
 
     const material = glow.material as THREE.ShaderMaterial;
-    expect(material.depthTest).toBe(true);
+    expect(material.depthTest).toBe(false);
     expect(material.depthWrite).toBe(false);
     expect(material.uniforms.glowOpacity?.value).toBeCloseTo(0.72);
     expect(material.uniforms.glowColor?.value.getHexString()).toBe("3b82f6");
     expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(1);
     expect(shaft.getObjectByName("selected-link-arrow-glow")).toBeUndefined();
+    expect(shaft.material.depthTest).toBe(true);
     const nodeMaterial = createGlowMaterial();
+    expect(nodeMaterial.depthTest).toBe(true);
     expect(material.fragmentShader).not.toBe(nodeMaterial.fragmentShader);
     nodeMaterial.dispose();
     shaft.dispose();

@@ -1203,6 +1203,70 @@ describe("3D scene objects", () => {
     expect(label.renderOrder).toBeGreaterThan(0);
   });
 
+  it("orders 3D links, nodes, glows, borders, captions, and titles in separate layers", async () => {
+    const canvas = await canvasIn3D();
+    canvas.setConfig({
+      isNodeSelected: node => node.id === 2,
+      isLinkSelected: link => link.id === 10,
+    });
+
+    const node = nodeObject(canvas, 2);
+    const link = canvas.getGraphData().links[0];
+    const shaft = (last3D().props.get("linkThreeObject") as (link: GraphLink) => LinkShaft)(link);
+    const linkBody = shaft.children.find(child => child instanceof Mesh)!;
+    const linkGlow = shaft.getObjectByName("selected-link-glow")!;
+    const title = shaft.label as Sprite;
+
+    expect(linkBody.renderOrder).toBeLessThan(node.body.renderOrder);
+    expect(node.body.renderOrder).toBeLessThan(linkGlow.renderOrder);
+    expect(linkGlow.renderOrder).toBeLessThan(node.selectedGlow!.renderOrder);
+    expect(node.selectedGlow!.renderOrder).toBeLessThan(node.outline.renderOrder);
+    expect(node.outline.renderOrder).toBeLessThan(node.caption!.renderOrder);
+    expect(node.caption!.renderOrder).toBeLessThan(title.renderOrder);
+  });
+
+  it("raises selected 3D nodes and links in selection order within their own types", async () => {
+    const canvas = createCanvas();
+    canvas.setData({
+      nodes: structuredClone(DATA.nodes),
+      links: [
+        { ...DATA.links[0], id: 20 },
+        { ...DATA.links[0], id: 10 },
+      ],
+    });
+    canvas.setConfig({
+      isNodeSelected: node => node.id === 2,
+      isLinkSelected: link => link.id === 20,
+    });
+    await canvas.setDimension("3d");
+
+    const node1 = nodeObject(canvas, 1).body;
+    const node2 = nodeObject(canvas, 2).body;
+    const linkFactory = last3D().props.get("linkThreeObject") as (link: GraphLink) => LinkShaft;
+    const link10 = linkFactory(canvas.getGraphData().links.find(link => link.id === 10)!).children[0];
+    const link20 = linkFactory(canvas.getGraphData().links.find(link => link.id === 20)!).children[0];
+
+    canvas.setConfig({
+      isNodeSelected: node => node.id === 2,
+      isLinkSelected: link => link.id === 20,
+    });
+    expect(node1.renderOrder).toBeLessThan(node2.renderOrder);
+    expect(link10.renderOrder).toBeLessThan(link20.renderOrder);
+
+    canvas.setConfig({
+      isNodeSelected: node => node.id === 1 || node.id === 2,
+      isLinkSelected: link => link.id === 10 || link.id === 20,
+    });
+
+    const selectedNode1 = nodeObject(canvas, 1).body;
+    const selectedNode2 = nodeObject(canvas, 2).body;
+    const selectedLink10 = linkFactory(canvas.getGraphData().links.find(link => link.id === 10)!).children[0];
+    const selectedLink20 = linkFactory(canvas.getGraphData().links.find(link => link.id === 20)!).children[0];
+
+    expect(selectedNode2.renderOrder).toBeLessThan(selectedNode1.renderOrder);
+    expect(selectedLink20.renderOrder).toBeLessThan(selectedLink10.renderOrder);
+  });
+
   it("keeps 3D link-label background padding consistent across label sizes", async () => {
     const canvas = await canvasIn3D();
     const link = canvas.getGraphData().links[0];
@@ -1828,6 +1892,8 @@ describe("3D scene objects", () => {
     expect(batches()).toHaveLength(2);
     expect(batches()[0].count).toBe(3);
     expect(outlineBatches()[0].count).toBe(3);
+    expect(outlineBatches()[0].renderOrder).toBeGreaterThan(batches()[0].renderOrder);
+    expect((outlineBatches()[0].material as MeshBasicMaterial).transparent).toBe(true);
     expect(first.body.visible).toBe(false);
     expect(first.outline.visible).toBe(false);
     expect(first.body.parent).not.toBeNull();
@@ -2252,7 +2318,7 @@ describe("3D scene objects", () => {
     expect(shaft.getObjectByName("selected-link-glow")).toBeUndefined();
   });
 
-  it("keeps configured 3D node glow unchanged while using a depth-tested link ribbon", async () => {
+  it("keeps node glows depth-tested while allowing selected link glow over nodes", async () => {
     const canvas = await canvasIn3D();
     const node = canvas.getGraphData().nodes[0];
     const link = canvas.getGraphData().links[0];
@@ -2285,7 +2351,9 @@ describe("3D scene objects", () => {
     expect(linkShader.uniforms.glowColor.value.getHex()).toBe(0x040506);
     expect(linkShader.uniforms.glowOpacity.value).toBeCloseTo(0.4);
     expect(linkShader.side).toBe(DoubleSide);
-    expect(linkShader.depthTest).toBe(true);
+    expect(nodeMaterial.depthTest).toBe(true);
+    expect(shaft.material.depthTest).toBe(true);
+    expect(linkShader.depthTest).toBe(false);
     expect(linkShader.depthWrite).toBe(false);
   });
 

@@ -168,6 +168,14 @@ export class Graph3D {
 
   private readonly linkPartsById = new Map<number, { link: GraphLink; parts: LinkParts }>();
 
+  private readonly nodeRenderOrderIndices = new Map<number, number>();
+
+  private readonly linkRenderOrderIndices = new Map<number, number>();
+
+  private renderOrderNodeCount = 0;
+
+  private renderOrderLinkCount = 0;
+
   private readonly resourceTracker = new ThreeDResourceTracker();
 
   private pendingRemovedVisualCleanup = false;
@@ -401,7 +409,7 @@ export class Graph3D {
     const { largeGraph: threeDLargeGraph } = this.host.config.modeConfig.threeD;
     const items = [];
     if (largeGraph.enabled && threeDLargeGraph.nodeInstancing && this.host.data.nodes.length >= LARGE_GRAPH_NODE_THRESHOLD) {
-      for (const node of this.host.data.nodes as Node3D[]) {
+      for (const node of this.host.getOrderedNodes() as readonly Node3D[]) {
         const parts = this.nodeParts.get(node);
         if (!parts || node.visible === false || parts.customVisual || parts.renderState.selected || parts.body.material.opacity !== 1) continue;
         const shapeRadius = node.shape === "square" ? Math.sqrt(3) : 1;
@@ -417,7 +425,11 @@ export class Graph3D {
         });
       }
     }
-    this.instances.update(items);
+    this.instances.update(
+      items,
+      this.renderOrderLinkCount,
+      (this.renderOrderNodeCount + this.renderOrderLinkCount) * 2,
+    );
   }
 
   /** Selected link ids, as last applied — link widths only change with the selection. */
@@ -447,6 +459,7 @@ export class Graph3D {
 
   constructor(container: HTMLElement, private readonly host: Graph3DHost) {
     const { config } = host;
+    this.refreshRenderOrderIndices();
 
     this.graph = new (ForceGraph3D as unknown as new (el: HTMLElement) => Instance)(container)
       .width(config.width || container.clientWidth || 800)
@@ -643,6 +656,7 @@ export class Graph3D {
         parts.dirty = true;
         if (refreshCustomVisuals) parts.refreshCustomVisual = true;
       }
+      this.observeVisibleSelectionOrder();
 
       let colorsChanged = false;
       for (const link of this.host.data.links) {
@@ -679,6 +693,8 @@ export class Graph3D {
           .linkDirectionalArrowColor((link) => this.linkColor(link));
       }
       this.applyLinkSelection();
+      this.refreshRenderOrderIndices();
+      this.applyRenderOrders();
       this.trimShaftMaterials();
       this.requestRender();
     } finally {
@@ -778,6 +794,7 @@ export class Graph3D {
     this.labelRevision += 1;
     this.engineRunning = true;
     const { nodes, links } = this.host.data;
+    this.refreshRenderOrderIndices();
     if (!this.startWorker(this.host.config.simulation.warmupTicks)) {
       const { simulation, animation, pinOnDragEnd } = this.host.config;
       this.graph.warmupTicks(this.holdsLayout ? 0 : simulation.warmupTicks)
@@ -1440,7 +1457,7 @@ export class Graph3D {
     body.name = "node-body";
     const outline = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
       side: THREE.BackSide,
-      transparent: false,
+      transparent: true,
       opacity: 1,
       depthWrite: false,
     }));
@@ -1478,6 +1495,7 @@ export class Graph3D {
     }
     this.nodeParts.set(node, parts);
     this.nodePartsById.set(node.id, { node, parts });
+    this.applyNodeRenderOrder(node, parts);
 
     return group;
   }
@@ -1533,9 +1551,8 @@ export class Graph3D {
       parts.borderColor = borderColor;
     }
     parts.outlineMaterial.opacity = opacity;
-    parts.outlineMaterial.transparent = opacity < 1 || !!parts.expansionGlow;
+    parts.outlineMaterial.transparent = true;
     outline.material = parts.outlineMaterial;
-    outline.renderOrder = state.selected ? 2 : 0;
     if (parts.opacity !== opacity) {
       body.material.opacity = opacity;
       body.material.transparent = opacity < 1;
@@ -1583,6 +1600,7 @@ export class Graph3D {
       parts.expansionGlow.removeFromParent();
       parts.group.add(parts.expansionGlow);
     }
+    this.applyNodeRenderOrder(node, parts);
   }
 
   private createNodeGlow(
@@ -1620,25 +1638,19 @@ export class Graph3D {
       && age < duration
       && outerRadius > baseScale
       && expansionGlow.opacity > 0;
-    const outlineTransparent = parts.renderState.opacity < 1 || active;
-    if (parts.outlineMaterial.transparent !== outlineTransparent) {
-      // Opaque outlines render before transparent glows, regardless of renderOrder.
-      parts.outlineMaterial.transparent = outlineTransparent;
-      parts.outlineMaterial.needsUpdate = true;
-    }
+    parts.outlineMaterial.transparent = true;
     this.updateSelectedNodeGlow(node, parts, active);
     if (
       !active
     ) {
-      parts.outline.renderOrder = parts.renderState.selected ? 2 : 0;
       if (parts.expansionGlow) {
         this.disposeNodeGlow(parts.expansionGlow);
         parts.expansionGlow = null;
       }
+      this.applyNodeRenderOrder(node, parts);
       return;
     }
 
-    parts.outline.renderOrder = 2;
     const glow = parts.expansionGlow ??= this.createNodeGlow(parts.body.geometry, "expansion-node-glow", 1);
     if (!glow.parent) parts.group.add(glow);
     glow.onBeforeRender = () => this.updateExpansionGlow(node, parts);
@@ -1656,6 +1668,7 @@ export class Graph3D {
     material.uniforms.squareShape.value = node.shape === "square" ? 1 : 0;
     glow.scale.setScalar(outerRadius);
     glow.visible = true;
+    this.applyNodeRenderOrder(node, parts);
     this.requestRender(duration - age);
   }
 
@@ -1767,6 +1780,7 @@ export class Graph3D {
     this.linkPartsById.set(link.id, { link, parts });
     if (shaft) this.linkShafts.set(link, shaft);
     else this.linkShafts.delete(link);
+    this.applyLinkRenderOrder(link, parts);
     return shaft;
   }
 
@@ -1790,7 +1804,6 @@ export class Graph3D {
     sprite.material.opacity = this.linkOpacity(link);
     sprite.material.depthTest = false;
     sprite.visible = this.details.links;
-    sprite.renderOrder = 1;
     return sprite;
   }
 
@@ -2043,6 +2056,67 @@ export class Graph3D {
     this.linkPartsById.set(link.id, { link, parts: next });
     if (shaft) this.linkShafts.set(link, shaft);
     else this.linkShafts.delete(link);
+    this.applyLinkRenderOrder(link, next);
+  }
+
+  private observeVisibleSelectionOrder() {
+    const nodes = [...this.nodeParts.entries()]
+      .filter(([node, parts]) =>
+        node.visible !== false
+        && this.host.data.nodes.includes(node)
+        && parts.group.visible)
+      .map(([node]) => node)
+      .sort((first, second) => first.id - second.id);
+    const links = [...this.linkParts.entries()]
+      .filter(([link, parts]) =>
+        link.visible !== false
+        && this.host.data.links.includes(link)
+        && parts.root.visible)
+      .map(([link]) => link)
+      .sort((first, second) => first.id - second.id);
+    this.host.observeNodeSelections(nodes);
+    this.host.observeLinkSelections(links);
+  }
+
+  private refreshRenderOrderIndices() {
+    const nodes = this.host.getOrderedNodes();
+    const links = this.host.getOrderedLinks();
+    this.renderOrderNodeCount = this.host.data.nodes.length;
+    this.renderOrderLinkCount = this.host.data.links.length;
+    this.nodeRenderOrderIndices.clear();
+    this.linkRenderOrderIndices.clear();
+    nodes.forEach((node, index) => this.nodeRenderOrderIndices.set(node.id, index));
+    links.forEach((link, index) => this.linkRenderOrderIndices.set(link.id, index));
+  }
+
+  private applyRenderOrders() {
+    for (const [node, parts] of this.nodeParts) this.applyNodeRenderOrder(node, parts);
+    for (const [link, parts] of this.linkParts) this.applyLinkRenderOrder(link, parts);
+  }
+
+  private applyNodeRenderOrder(node: GraphNode, parts: NodeParts) {
+    const index = this.nodeRenderOrderIndices.get(node.id);
+    if (index === undefined) return;
+    const { renderOrderNodeCount: nodeCount, renderOrderLinkCount: linkCount } = this;
+    const bodyLayerSize = nodeCount + linkCount;
+    parts.body.renderOrder = linkCount + index;
+    if (parts.selectedGlow) parts.selectedGlow.renderOrder = bodyLayerSize + linkCount + index;
+    if (parts.expansionGlow) parts.expansionGlow.renderOrder = bodyLayerSize + linkCount + index;
+    parts.outline.renderOrder = bodyLayerSize * 2 + index;
+    if (parts.label) parts.label.renderOrder = bodyLayerSize * 2 + nodeCount + index;
+  }
+
+  private applyLinkRenderOrder(link: GraphLink, parts: LinkParts) {
+    const index = this.linkRenderOrderIndices.get(link.id);
+    if (index === undefined) return;
+    const { renderOrderNodeCount: nodeCount, renderOrderLinkCount: linkCount } = this;
+    const bodyLayerSize = nodeCount + linkCount;
+    const shaftOrder = index;
+    const glowOrder = bodyLayerSize + index;
+    const labelOrder = bodyLayerSize * 2 + nodeCount * 2 + index;
+    if (parts.shaft) parts.shaft.setRenderOrder(shaftOrder, glowOrder, labelOrder);
+    if (parts.dashedLine) parts.dashedLine.renderOrder = shaftOrder;
+    if (!parts.shaft && parts.label) parts.label.renderOrder = labelOrder;
   }
 
   private cleanupRemovedVisuals() {

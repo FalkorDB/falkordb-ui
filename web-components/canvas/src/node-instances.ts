@@ -12,7 +12,7 @@ type Batch = {
   slots: Slot[];
 };
 
-/** Opaque bodies and borders are batched; their original meshes remain interaction targets. */
+/** Node bodies and borders are batched; their original meshes remain interaction targets. */
 export class NodeInstances {
   private readonly bodyBatches = new Map<THREE.BufferGeometry, Batch>();
 
@@ -24,7 +24,7 @@ export class NodeInstances {
 
   constructor(private readonly scene: THREE.Scene) {}
 
-  update(items: Item[]) {
+  update(items: Item[], bodyRenderOrder: number, outlineRenderOrder: number) {
     for (const mesh of this.hidden) mesh.visible = true;
     this.hidden.clear();
 
@@ -38,6 +38,7 @@ export class NodeInstances {
         scale: item.size,
       })),
       () => new THREE.MeshLambertMaterial(),
+      bodyRenderOrder,
     );
     this.updateBatches(
       this.outlineBatches,
@@ -50,9 +51,11 @@ export class NodeInstances {
       }] : []),
       () => new THREE.MeshBasicMaterial({
         side: THREE.BackSide,
+        transparent: true,
         opacity: 1,
         depthWrite: false,
       }),
+      outlineRenderOrder,
     );
   }
 
@@ -60,6 +63,7 @@ export class NodeInstances {
     batches: Map<THREE.BufferGeometry, Batch>,
     items: BatchItem[],
     createMaterial: () => SourceMaterial,
+    renderOrder: number,
   ) {
     const groups = new Map<THREE.BufferGeometry, BatchItem[]>();
     for (const item of items) {
@@ -82,6 +86,7 @@ export class NodeInstances {
         batches.set(geometry, batch);
         this.scene.add(mesh);
       }
+      batch.mesh.renderOrder = renderOrder;
 
       let matricesChanged = false;
       let colorsChanged = false;

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { createLinkGlowMaterial } from "./glow-material.js";
-import { getThreeDGlowSpreadWorldUnits } from "./three-d-glow-utils.js";
+import { getThreeDGlowSpreadWorldUnits, getThreeDPixelsPerWorldUnit } from "./three-d-glow-utils.js";
 
 type RibbonCapGroup = {
   totalLength: number;
@@ -115,6 +115,12 @@ export class LinkShaft extends THREE.Group {
 
   setShaftVisible(visible: boolean) {
     this.shaft.visible = visible;
+  }
+
+  setRenderOrder(shaftOrder: number, glowOrder: number, labelOrder: number) {
+    this.shaft.renderOrder = shaftOrder;
+    if (this.glowMesh) this.glowMesh.renderOrder = glowOrder;
+    this.label.renderOrder = labelOrder;
   }
 
   get material() {
@@ -639,6 +645,44 @@ export class LinkShaft extends THREE.Group {
     this.hasGlowCamera = true;
   }
 
+  private getProjectedGlowPathLength(camera: THREE.Camera, viewportHeight: number) {
+    if (!this.lastPath) return 0;
+    const sampleCount = this.lastCurved ? 31 : 17;
+    let length = 0;
+    let previousX = 0;
+    let previousY = 0;
+    let previousValid = false;
+    for (let index = 0; index < sampleCount; index++) {
+      const progress = index / (sampleCount - 1);
+      this.centerWorld.copy(
+        this.lastPath.getPoint(this.glowStart + progress * (this.glowArrowEnd - this.glowStart)),
+      ).applyMatrix4(this.matrixWorld).project(camera);
+      const pixelX = this.centerWorld.x * this.rendererSize.x / 2;
+      const pixelY = this.centerWorld.y * viewportHeight / 2;
+      const valid = Number.isFinite(pixelX) && Number.isFinite(pixelY);
+      if (valid && previousValid) length += Math.hypot(pixelX - previousX, pixelY - previousY);
+      previousX = pixelX;
+      previousY = pixelY;
+      previousValid = valid;
+    }
+    return length;
+  }
+
+  private getCappedGlowSpread(
+    camera: THREE.Camera,
+    worldPoint: THREE.Vector3,
+    viewportHeight: number,
+    maximumSpreadPixels: number,
+  ) {
+    const spread = getThreeDGlowSpreadWorldUnits(
+      this.glowSpread, camera, worldPoint, viewportHeight, this.viewPoint,
+    );
+    const pixelsPerWorldUnit = getThreeDPixelsPerWorldUnit(
+      camera, worldPoint, viewportHeight, this.viewPoint,
+    );
+    return Math.min(spread, maximumSpreadPixels / pixelsPerWorldUnit);
+  }
+
   private updateRibbonPositions(
     geometry: THREE.BufferGeometry,
     camera: THREE.Camera | null,
@@ -672,6 +716,9 @@ export class LinkShaft extends THREE.Group {
       this.cameraDirection.set(0, 0, -1);
     }
 
+    const maximumSpreadPixels = camera
+      ? this.getProjectedGlowPathLength(camera, viewportHeight) * 0.1
+      : Number.POSITIVE_INFINITY;
     const capGroups = geometry.userData.ribbonCapGroups as RibbonCapGroup[] | undefined;
     if (capGroups) {
       for (const capGroup of capGroups) {
@@ -681,9 +728,7 @@ export class LinkShaft extends THREE.Group {
           this.centerWorld.copy(capGroup.startTip);
           if (camera) this.centerWorld.applyMatrix4(this.matrixWorld);
           const spread = camera
-            ? getThreeDGlowSpreadWorldUnits(
-              this.glowSpread, camera, this.centerWorld, viewportHeight, this.viewPoint,
-            )
+            ? this.getCappedGlowSpread(camera, this.centerWorld, viewportHeight, maximumSpreadPixels)
             : this.glowSpread;
           capGroup.startRadius = capGroup.startBaseRadius + spread;
         }
@@ -691,9 +736,7 @@ export class LinkShaft extends THREE.Group {
           this.centerWorld.copy(capGroup.endTip);
           if (camera) this.centerWorld.applyMatrix4(this.matrixWorld);
           const spread = camera
-            ? getThreeDGlowSpreadWorldUnits(
-              this.glowSpread, camera, this.centerWorld, viewportHeight, this.viewPoint,
-            )
+            ? this.getCappedGlowSpread(camera, this.centerWorld, viewportHeight, maximumSpreadPixels)
             : this.glowSpread;
           capGroup.endRadius = capGroup.endBaseRadius + spread;
         }
@@ -752,9 +795,7 @@ export class LinkShaft extends THREE.Group {
       }
       this.facingSide.normalize();
       const spread = camera
-        ? getThreeDGlowSpreadWorldUnits(
-          this.glowSpread, camera, this.centerWorld, viewportHeight, this.viewPoint,
-        )
+        ? this.getCappedGlowSpread(camera, this.centerWorld, viewportHeight, maximumSpreadPixels)
         : this.glowSpread;
       const innerRadius = innerRadii.getX(index);
       const capRadialFactor = capRadialFactors.getX(index);
