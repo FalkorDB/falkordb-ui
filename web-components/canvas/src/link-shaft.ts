@@ -1,5 +1,9 @@
 import * as THREE from "three";
 import { createLinkGlowMaterial } from "./glow-material.js";
+import {
+  SELECTED_GLOW_MAX_RESPONSE,
+  THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT,
+} from "./canvas-utils.js";
 import { getThreeDGlowSpreadWorldUnits, getThreeDPixelsPerWorldUnit } from "./three-d-glow-utils.js";
 
 type RibbonCapGroup = {
@@ -43,6 +47,10 @@ export class LinkShaft extends THREE.Group {
   private readonly cameraUp = new THREE.Vector3();
 
   private readonly centerWorld = new THREE.Vector3();
+
+  private readonly previousCenterWorld = new THREE.Vector3();
+
+  private readonly segmentMidpointWorld = new THREE.Vector3();
 
   private readonly viewPoint = new THREE.Vector3();
 
@@ -352,7 +360,7 @@ export class LinkShaft extends THREE.Group {
       points,
       innerRadii,
       capStart: true,
-      capEnd: !arrowVisible,
+      capEnd: true,
     }]);
   }
 
@@ -393,6 +401,7 @@ export class LinkShaft extends THREE.Group {
         points,
         innerRadii: points.map((_, index) =>
           this.glowArrowRadius * (1 - index / (sampleCount - 1))),
+        capEnd: true,
       });
     }
     return this.createRibbonGeometry(ribbonPaths);
@@ -645,7 +654,7 @@ export class LinkShaft extends THREE.Group {
     this.hasGlowCamera = true;
   }
 
-  private getProjectedGlowPathLength(camera: THREE.Camera, viewportHeight: number) {
+  private getReferenceProjectedGlowPathLength(camera: THREE.Camera, viewportHeight: number) {
     if (!this.lastPath) return 0;
     const sampleCount = this.lastCurved ? 31 : 17;
     let length = 0;
@@ -656,14 +665,25 @@ export class LinkShaft extends THREE.Group {
       const progress = index / (sampleCount - 1);
       this.centerWorld.copy(
         this.lastPath.getPoint(this.glowStart + progress * (this.glowArrowEnd - this.glowStart)),
-      ).applyMatrix4(this.matrixWorld).project(camera);
-      const pixelX = this.centerWorld.x * this.rendererSize.x / 2;
-      const pixelY = this.centerWorld.y * viewportHeight / 2;
+      ).applyMatrix4(this.matrixWorld);
+      this.point.copy(this.centerWorld).project(camera);
+      const pixelX = this.point.x * this.rendererSize.x / 2;
+      const pixelY = this.point.y * viewportHeight / 2;
       const valid = Number.isFinite(pixelX) && Number.isFinite(pixelY);
-      if (valid && previousValid) length += Math.hypot(pixelX - previousX, pixelY - previousY);
+      if (valid && previousValid) {
+        this.segmentMidpointWorld.copy(this.previousCenterWorld).add(this.centerWorld).multiplyScalar(0.5);
+        const pixelsPerWorldUnit = getThreeDPixelsPerWorldUnit(
+          camera, this.segmentMidpointWorld, viewportHeight, this.viewPoint,
+        );
+        if (Number.isFinite(pixelsPerWorldUnit) && pixelsPerWorldUnit > 0) {
+          length += Math.hypot(pixelX - previousX, pixelY - previousY)
+            * THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / pixelsPerWorldUnit;
+        }
+      }
       previousX = pixelX;
       previousY = pixelY;
       previousValid = valid;
+      this.previousCenterWorld.copy(this.centerWorld);
     }
     return length;
   }
@@ -717,7 +737,10 @@ export class LinkShaft extends THREE.Group {
     }
 
     const maximumSpreadPixels = camera
-      ? this.getProjectedGlowPathLength(camera, viewportHeight) * 0.1
+      ? Math.min(
+        this.getReferenceProjectedGlowPathLength(camera, viewportHeight) * 0.1,
+        this.glowSpread * THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT * SELECTED_GLOW_MAX_RESPONSE,
+      )
       : Number.POSITIVE_INFINITY;
     const capGroups = geometry.userData.ribbonCapGroups as RibbonCapGroup[] | undefined;
     if (capGroups) {
