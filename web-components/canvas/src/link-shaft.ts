@@ -18,6 +18,8 @@ type RibbonCapGroup = {
   endBaseRadius: number;
   startRadius: number;
   endRadius: number;
+  startExtends: boolean;
+  endExtends: boolean;
   scale: number;
 };
 
@@ -361,6 +363,8 @@ export class LinkShaft extends THREE.Group {
       innerRadii,
       capStart: true,
       capEnd: true,
+      extendStartCap: true,
+      extendEndCap: true,
     }]);
   }
 
@@ -382,6 +386,8 @@ export class LinkShaft extends THREE.Group {
       innerRadii: number[];
       capStart?: boolean;
       capEnd?: boolean;
+      extendStartCap?: boolean;
+      extendEndCap?: boolean;
     }> = paths.map(points => ({
       points,
       innerRadii: points.map(() => this.width / 2),
@@ -402,6 +408,7 @@ export class LinkShaft extends THREE.Group {
         innerRadii: points.map((_, index) =>
           this.glowArrowRadius * (1 - index / (sampleCount - 1))),
         capEnd: true,
+        extendEndCap: true,
       });
     }
     return this.createRibbonGeometry(ribbonPaths);
@@ -412,6 +419,8 @@ export class LinkShaft extends THREE.Group {
     innerRadii: number[];
     capStart?: boolean;
     capEnd?: boolean;
+    extendStartCap?: boolean;
+    extendEndCap?: boolean;
   }>) {
     const centers: number[] = [];
     const tangents: number[] = [];
@@ -439,13 +448,15 @@ export class LinkShaft extends THREE.Group {
 
       const requestedStartCap = path.capStart ? path.innerRadii[0] + this.glowSpread : 0;
       const requestedEndCap = path.capEnd ? path.innerRadii[path.innerRadii.length - 1] + this.glowSpread : 0;
-      const capScale = requestedStartCap + requestedEndCap > totalLength
-        ? totalLength / (requestedStartCap + requestedEndCap)
+      const inPathCapLength = (path.extendStartCap ? 0 : requestedStartCap)
+        + (path.extendEndCap ? 0 : requestedEndCap);
+      const capScale = inPathCapLength > totalLength
+        ? totalLength / inPathCapLength
         : 1;
       const startCapLength = requestedStartCap * capScale;
       const endCapLength = requestedEndCap * capScale;
-      const startDistance = startCapLength;
-      const endDistance = totalLength - endCapLength;
+      const startDistance = path.extendStartCap ? 0 : startCapLength;
+      const endDistance = path.extendEndCap ? totalLength : totalLength - endCapLength;
       const pointAtDistance = (distance: number) => {
         for (let index = 1; index < distances.length; index++) {
           if (distance > distances[index]) continue;
@@ -480,10 +491,18 @@ export class LinkShaft extends THREE.Group {
         innerRadii: preparedPoints.map(item => item.innerRadius),
         totalLength,
         startCap: path.capStart && startCapLength > 1e-10
-          ? { tip: path.points[0], radius: requestedStartCap }
+          ? {
+            tip: path.points[0],
+            radius: requestedStartCap,
+            extends: path.extendStartCap ?? false,
+          }
           : null,
         endCap: path.capEnd && endCapLength > 1e-10
-          ? { tip: path.points[path.points.length - 1], radius: requestedEndCap }
+          ? {
+            tip: path.points[path.points.length - 1],
+            radius: requestedEndCap,
+            extends: path.extendEndCap ?? false,
+          }
           : null,
       }];
     });
@@ -509,12 +528,8 @@ export class LinkShaft extends THREE.Group {
       }
 
       if (capGroupIndex >= 0) {
-        const startAxis = path.startCap
-          ? path.startCap.tip.clone().sub(path.points[0]).normalize()
-          : null;
-        const endAxis = path.endCap
-          ? path.endCap.tip.clone().sub(path.points[path.points.length - 1]).normalize()
-          : null;
+        const startAxis = path.startCap ? pathTangents[0].clone().negate() : null;
+        const endAxis = path.endCap ? pathTangents[pathTangents.length - 1].clone() : null;
         capGroups.push({
           totalLength: path.totalLength,
           startIndex: path.startCap ? firstVertex : null,
@@ -527,6 +542,8 @@ export class LinkShaft extends THREE.Group {
           endBaseRadius: path.endCap ? path.endCap.radius - this.glowSpread : 0,
           startRadius: 0,
           endRadius: 0,
+          startExtends: path.startCap?.extends ?? false,
+          endExtends: path.endCap?.extends ?? false,
           scale: 1,
         });
       }
@@ -574,10 +591,9 @@ export class LinkShaft extends THREE.Group {
         const basePoint = path.points[endpointIndex];
         const centerVertex = firstVertex + endpointIndex * 3 + 1;
         const arcVertices = [firstVertex + endpointIndex * 3];
-        const capAxis = cap.tip.clone().sub(basePoint);
-        const actualCapLength = capAxis.length();
+        const capAxis = tangent.clone().multiplyScalar(capEnd < 0 ? -1 : 1).normalize();
+        const actualCapLength = cap.radius;
         if (actualCapLength < 1e-10) return;
-        capAxis.normalize();
 
         for (let step = 1; step < 12; step++) {
           const angle = -Math.PI / 2 + Math.PI * step / 12;
@@ -763,7 +779,8 @@ export class LinkShaft extends THREE.Group {
             : this.glowSpread;
           capGroup.endRadius = capGroup.endBaseRadius + spread;
         }
-        const requestedCapLength = capGroup.startRadius + capGroup.endRadius;
+        const requestedCapLength = (capGroup.startExtends ? 0 : capGroup.startRadius)
+          + (capGroup.endExtends ? 0 : capGroup.endRadius);
         capGroup.scale = requestedCapLength > capGroup.totalLength
           ? capGroup.totalLength / requestedCapLength
           : 1;
@@ -786,9 +803,11 @@ export class LinkShaft extends THREE.Group {
           this.centerWorld.applyMatrix4(this.matrixWorld);
           this.capAxisWorld.transformDirection(this.matrixWorld);
         }
+        const capExtends = capEnd < 0 ? capGroup.startExtends : capGroup.endExtends;
+        const capFraction = capFractions.getX(index);
         this.centerWorld.addScaledVector(
           this.capAxisWorld,
-          -capRadius * capGroup.scale * capFractions.getX(index),
+          capRadius * capGroup.scale * (capExtends ? 1 - capFraction : -capFraction),
         );
       } else {
         this.centerWorld.fromBufferAttribute(centers, index);
