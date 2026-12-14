@@ -838,8 +838,6 @@ describe("3D edge shaft", () => {
 
     const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
     const centers = glow.geometry.getAttribute("ribbonCenter");
-    const sides = glow.geometry.getAttribute("ribbonSide");
-    const innerRadii = glow.geometry.getAttribute("ribbonInnerRadius");
     const capEnds = glow.geometry.getAttribute("ribbonCapEnd");
     const capFractions = glow.geometry.getAttribute("ribbonCapFraction");
     const dashedGapCenters = Array.from({ length: centers.count }, (_, index) => index)
