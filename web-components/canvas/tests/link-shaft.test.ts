@@ -898,6 +898,24 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
+  it("joins the glow shaft and arrow at the native arrow base", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20);
+
+    const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const centers = glow.geometry.getAttribute("ribbonCenter");
+    const sides = glow.geometry.getAttribute("ribbonSide");
+    const innerRadii = glow.geometry.getAttribute("ribbonInnerRadius");
+    const arrowBaseRadii = Array.from({ length: centers.count }, (_, index) => index)
+      .filter(index => sides.getX(index) === 0 && Math.abs(centers.getX(index) - 170) < 1e-4)
+      .map(index => innerRadii.getX(index));
+
+    expect(arrowBaseRadii).toContain(1);
+    expect(arrowBaseRadii).toContain(5);
+    shaft.dispose();
+  });
+
   it("keeps arrow glow in the same mesh without bridging dashed gaps", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);

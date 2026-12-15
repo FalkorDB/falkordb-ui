@@ -345,6 +345,8 @@ export class LinkShaft extends THREE.Group {
     const arrowLength = arrowCurve.getLength();
     const arrowVisible = this.lastArrowLength > 0 && arrowLength > 0;
     if (arrowVisible) {
+      points.push(shaftCurve.getPointAt(1));
+      innerRadii.push(this.width / 2);
       const arrowSampleCount = Math.max(
         this.lastCurved ? 15 : 9,
         Math.ceil(arrowLength / Math.max(this.glowSpread * 1.5, 1)) + 1,
