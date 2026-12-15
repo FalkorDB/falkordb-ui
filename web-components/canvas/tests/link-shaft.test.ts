@@ -556,7 +556,7 @@ describe("3D edge shaft", () => {
     const material = rearGlow.material as THREE.ShaderMaterial;
 
     expect(frontGlow.material.depthTest).toBe(true);
-    expect(material.depthTest).toBe(false);
+    expect(material.depthTest).toBe(true);
     expect(material.depthWrite).toBe(false);
     expect(material.uniforms.glowMaskCore?.value).toBe(1);
     expect(centers).toBeDefined();
@@ -568,6 +568,67 @@ describe("3D edge shaft", () => {
     expect(material.fragmentShader).toContain("vGlowCoreRatio");
     expect(material.fragmentShader).toContain("vGlowFalloff");
     expect(material.fragmentShader).toContain("discard");
+    shaft.dispose();
+  });
+
+  it("offsets rear arrow glow toward the camera while retaining depth testing", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
+    shaft.update(start, end, null, 10, 20);
+    shaft.updateMatrixWorld(true);
+
+    const frontGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const rearGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
+    const camera = new THREE.PerspectiveCamera(60, 800 / 600, 0.1, 1000);
+    camera.position.set(100, 0, 500);
+    camera.lookAt(100, 0, 0);
+    camera.updateMatrixWorld(true);
+    rearGlow.onBeforeRender(
+      createTestRenderer(),
+      new THREE.Scene(),
+      camera,
+      rearGlow.geometry,
+      rearGlow.material,
+      new THREE.Group(),
+    );
+
+    const rearCenters = rearGlow.geometry.getAttribute("ribbonCenter");
+    const rearSides = rearGlow.geometry.getAttribute("ribbonSide");
+    const rearPositions = rearGlow.geometry.getAttribute("position");
+    const centerIndex = Array.from({ length: rearCenters.count }, (_, index) => index)
+      .find(index =>
+        rearSides.getX(index) === 0
+        && rearCenters.getX(index) >= 170
+        && rearCenters.getX(index) <= 190);
+    expect(centerIndex).toBeDefined();
+    const rearCenter = new THREE.Vector3()
+      .fromBufferAttribute(rearCenters, centerIndex!)
+      .applyMatrix4(rearGlow.matrixWorld);
+    const rearPosition = new THREE.Vector3()
+      .fromBufferAttribute(rearPositions, centerIndex!)
+      .applyMatrix4(rearGlow.matrixWorld);
+    const towardCamera = camera.getWorldDirection(new THREE.Vector3()).negate().normalize();
+    const expectedOffset = 0.1 * (20 * 0.25);
+    const frontCenters = frontGlow.geometry.getAttribute("ribbonCenter");
+    const frontSides = frontGlow.geometry.getAttribute("ribbonSide");
+    const frontPositions = frontGlow.geometry.getAttribute("position");
+    const matchingFrontIndex = Array.from({ length: frontCenters.count }, (_, index) => index)
+      .find(index =>
+        frontSides.getX(index) === 0
+        && new THREE.Vector3().fromBufferAttribute(frontCenters, index).distanceToSquared(
+          new THREE.Vector3().fromBufferAttribute(rearCenters, centerIndex!),
+        ) < 1e-8);
+    expect(matchingFrontIndex).toBeDefined();
+    const frontCenter = new THREE.Vector3()
+      .fromBufferAttribute(frontCenters, matchingFrontIndex!)
+      .applyMatrix4(frontGlow.matrixWorld);
+    const frontPosition = new THREE.Vector3()
+      .fromBufferAttribute(frontPositions, matchingFrontIndex!)
+      .applyMatrix4(frontGlow.matrixWorld);
+
+    expect(rearPosition.clone().sub(rearCenter).dot(towardCamera)).toBeCloseTo(expectedOffset, 3);
+    expect(frontPosition.distanceTo(frontCenter)).toBeCloseTo(0, 3);
+    expect((rearGlow.material as THREE.ShaderMaterial).depthTest).toBe(true);
     shaft.dispose();
   });
 
@@ -1066,7 +1127,7 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("keeps the link glow depth-tested and the rear arrow halo depth-independent", () => {
+  it("keeps the link glow and rear arrow halo depth-tested", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -1076,7 +1137,7 @@ describe("3D edge shaft", () => {
     expect(glow.material.depthTest).toBe(true);
     expect(glow.material.depthWrite).toBe(false);
     const rearGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
-    expect(rearGlow.material.depthTest).toBe(false);
+    expect(rearGlow.material.depthTest).toBe(true);
     expect(rearGlow.material.depthWrite).toBe(false);
     expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
     shaft.dispose();

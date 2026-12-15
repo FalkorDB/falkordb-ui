@@ -7,6 +7,7 @@ import {
 import { getThreeDGlowSpreadWorldUnits, getThreeDPixelsPerWorldUnit } from "./three-d-glow-utils.js";
 
 const ARROW_GLOW_TIP_EXTENSION_RATIO = 0.5;
+const ARROW_REAR_GLOW_DEPTH_OFFSET_RATIO = 0.1;
 
 type RibbonCapGroup = {
   totalLength: number;
@@ -316,7 +317,7 @@ export class LinkShaft extends THREE.Group {
   private createGlowMesh(name: string, maskCore = false) {
     const mesh = new THREE.Mesh(
       new THREE.BufferGeometry(),
-      createLinkGlowMaterial({ depthTest: !maskCore, maskCore }),
+      createLinkGlowMaterial({ depthTest: true, maskCore }),
     );
     mesh.name = name;
     mesh.renderOrder = -1;
@@ -737,7 +738,12 @@ export class LinkShaft extends THREE.Group {
 
     this.updateRibbonPositions(this.glowMesh.geometry, camera, viewportHeight);
     if (this.arrowRearGlowMesh) {
-      this.updateRibbonPositions(this.arrowRearGlowMesh.geometry, camera, viewportHeight);
+      this.updateRibbonPositions(
+        this.arrowRearGlowMesh.geometry,
+        camera,
+        viewportHeight,
+        this.glowArrowRadius * ARROW_REAR_GLOW_DEPTH_OFFSET_RATIO,
+      );
     }
     this.lastCameraMatrix.copy(camera.matrixWorld);
     this.lastProjectionMatrix.copy(camera.projectionMatrix);
@@ -799,6 +805,7 @@ export class LinkShaft extends THREE.Group {
     geometry: THREE.BufferGeometry,
     camera: THREE.Camera | null,
     viewportHeight = 0,
+    depthOffset = 0,
   ) {
     const positions = geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
     const centers = geometry.getAttribute("ribbonCenter") as THREE.BufferAttribute | undefined;
@@ -924,7 +931,9 @@ export class LinkShaft extends THREE.Group {
       const outerRadius = innerRadius + spread;
       coreRatios.setX(index, outerRadius > 0 ? innerRadius / outerRadius : 1);
       radii.setX(index, radius);
-      this.offsetWorld.copy(this.centerWorld).addScaledVector(this.facingSide, sides.getX(index) * radius);
+      this.offsetWorld.copy(this.centerWorld)
+        .addScaledVector(this.cameraDirection, -depthOffset)
+        .addScaledVector(this.facingSide, sides.getX(index) * radius);
       this.offsetLocal.copy(this.offsetWorld);
       if (camera) this.offsetLocal.applyMatrix4(this.inverseWorldMatrix);
       positions.setXYZ(index, this.offsetLocal.x, this.offsetLocal.y, this.offsetLocal.z);
