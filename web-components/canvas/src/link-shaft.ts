@@ -6,6 +6,8 @@ import {
 } from "./canvas-utils.js";
 import { getThreeDGlowSpreadWorldUnits, getThreeDPixelsPerWorldUnit } from "./three-d-glow-utils.js";
 
+const ARROW_GLOW_TIP_EXTENSION_RATIO = 0.5;
+
 type RibbonCapGroup = {
   totalLength: number;
   startIndex: number | null;
@@ -367,6 +369,7 @@ export class LinkShaft extends THREE.Group {
       capEnd: true,
       extendStartCap: true,
       extendEndCap: true,
+      flatEndExtensionRatio: arrowVisible ? ARROW_GLOW_TIP_EXTENSION_RATIO : undefined,
     }]);
   }
 
@@ -390,6 +393,7 @@ export class LinkShaft extends THREE.Group {
       capEnd?: boolean;
       extendStartCap?: boolean;
       extendEndCap?: boolean;
+      flatEndExtensionRatio?: number;
     }> = paths.map(points => ({
       points,
       innerRadii: points.map(() => this.width / 2),
@@ -411,6 +415,7 @@ export class LinkShaft extends THREE.Group {
           this.glowArrowRadius * (1 - index / (sampleCount - 1))),
         capEnd: true,
         extendEndCap: true,
+        flatEndExtensionRatio: ARROW_GLOW_TIP_EXTENSION_RATIO,
       });
     }
     return this.createRibbonGeometry(ribbonPaths);
@@ -423,6 +428,7 @@ export class LinkShaft extends THREE.Group {
     capEnd?: boolean;
     extendStartCap?: boolean;
     extendEndCap?: boolean;
+    flatEndExtensionRatio?: number;
   }>) {
     const centers: number[] = [];
     const tangents: number[] = [];
@@ -504,6 +510,7 @@ export class LinkShaft extends THREE.Group {
             tip: path.points[path.points.length - 1],
             radius: requestedEndCap,
             extends: path.extendEndCap ?? false,
+            flatExtensionRatio: path.flatEndExtensionRatio ?? 0,
           }
           : null,
       }];
@@ -621,8 +628,40 @@ export class LinkShaft extends THREE.Group {
         }
       };
 
+      const addFlatEndExtension = (endpointIndex: number, tangent: THREE.Vector3, ratio: number) => {
+        const baseVertex = firstVertex + endpointIndex * 3;
+        const extensionVertex = vertexCount;
+        const endpoint = path.points[endpointIndex];
+        for (const [side, falloff] of [[-1, 1], [0, 0], [1, 1]]) {
+          centers.push(endpoint.x, endpoint.y, endpoint.z);
+          tangents.push(tangent.x, tangent.y, tangent.z);
+          sides.push(side);
+          radii.push(path.innerRadii[endpointIndex] + this.glowSpread * falloff);
+          innerRadii.push(path.innerRadii[endpointIndex]);
+          coreRatios.push(0);
+          capGroupsByVertex.push(capGroupIndex);
+          capEnds.push(1);
+          capFractions.push(1 - ratio);
+          capRadialFactors.push(falloff);
+          falloffs.push(falloff);
+          vertexCount++;
+        }
+        for (let side = 0; side < 2; side++) {
+          const previous = baseVertex + side;
+          const next = extensionVertex + side;
+          indices.push(previous, previous + 1, next, previous + 1, next + 1, next);
+        }
+      };
+
       if (path.startCap) addCap(path.startCap, 0, pathTangents[0], -1);
-      if (path.endCap) addCap(path.endCap, path.points.length - 1, pathTangents[path.points.length - 1], 1);
+      if (path.endCap) {
+        const endpointIndex = path.points.length - 1;
+        if (path.endCap.flatExtensionRatio > 0) {
+          addFlatEndExtension(endpointIndex, pathTangents[endpointIndex], path.endCap.flatExtensionRatio);
+        } else {
+          addCap(path.endCap, endpointIndex, pathTangents[endpointIndex], 1);
+        }
+      }
     }
 
     const geometry = new THREE.BufferGeometry();
