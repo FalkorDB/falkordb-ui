@@ -25,6 +25,16 @@ type RibbonCapGroup = {
   scale: number;
 };
 
+type RibbonPath = {
+  points: THREE.Vector3[];
+  innerRadii: number[];
+  capStart?: boolean;
+  capEnd?: boolean;
+  extendStartCap?: boolean;
+  extendEndCap?: boolean;
+  flatEndExtensionRatio?: number;
+};
+
 class TrimmedCurve extends THREE.Curve<THREE.Vector3> {
   constructor(private readonly curve: THREE.Curve<THREE.Vector3>, private readonly start: number, private readonly end: number) {
     super();
@@ -86,6 +96,8 @@ export class LinkShaft extends THREE.Group {
 
   private glowMesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null;
 
+  private arrowRearGlowMesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null;
+
   private glowColor: [number, number, number] = [59, 130, 246];
 
   private glowOpacity = 0;
@@ -132,6 +144,7 @@ export class LinkShaft extends THREE.Group {
   setRenderOrder(shaftOrder: number, glowOrder: number, labelOrder: number) {
     this.shaft.renderOrder = shaftOrder;
     if (this.glowMesh) this.glowMesh.renderOrder = glowOrder;
+    if (this.arrowRearGlowMesh) this.arrowRearGlowMesh.renderOrder = glowOrder + 0.5;
     this.label.renderOrder = labelOrder;
   }
 
@@ -150,6 +163,7 @@ export class LinkShaft extends THREE.Group {
       this.label.removeFromParent();
       this.add(this.shaft);
       if (this.glowMesh) this.add(this.glowMesh);
+      if (this.arrowRearGlowMesh) this.add(this.arrowRearGlowMesh);
       this.add(this.label);
       this.points = new Float64Array(0);
       this.updateGlowGeometry();
@@ -172,6 +186,7 @@ export class LinkShaft extends THREE.Group {
     this.glowVisible = true;
     this.ensureGlowMesh();
     this.updateGlowMaterial(this.glowMesh!.material);
+    if (this.arrowRearGlowMesh) this.updateGlowMaterial(this.arrowRearGlowMesh.material);
     if (needsGeometry) this.updateGlowGeometry();
   }
 
@@ -290,8 +305,19 @@ export class LinkShaft extends THREE.Group {
     }
   }
 
-  private createGlowMesh(name: string) {
-    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), createLinkGlowMaterial());
+  private ensureArrowRearGlowMesh() {
+    if (!this.arrowRearGlowMesh) {
+      this.arrowRearGlowMesh = this.createGlowMesh("selected-link-arrow-rear-glow", true);
+      this.arrowRearGlowMesh.renderOrder = (this.glowMesh?.renderOrder ?? -1) + 0.5;
+      this.add(this.arrowRearGlowMesh);
+    }
+  }
+
+  private createGlowMesh(name: string, maskCore = false) {
+    const mesh = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      createLinkGlowMaterial({ depthTest: !maskCore, maskCore }),
+    );
     mesh.name = name;
     mesh.renderOrder = -1;
     mesh.visible = false;
@@ -300,11 +326,22 @@ export class LinkShaft extends THREE.Group {
   }
 
   private clearGlowMeshes() {
-    if (!this.glowMesh) return;
-    this.glowMesh.removeFromParent();
-    this.glowMesh.geometry.dispose();
-    this.glowMesh.material.dispose();
+    for (const mesh of [this.glowMesh, this.arrowRearGlowMesh]) {
+      if (!mesh) continue;
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
     this.glowMesh = null;
+    this.arrowRearGlowMesh = null;
+  }
+
+  private clearArrowRearGlowMesh() {
+    if (!this.arrowRearGlowMesh) return;
+    this.arrowRearGlowMesh.removeFromParent();
+    this.arrowRearGlowMesh.geometry.dispose();
+    this.arrowRearGlowMesh.material.dispose();
+    this.arrowRearGlowMesh = null;
   }
 
   private updateGlowMaterial(material: THREE.ShaderMaterial) {
@@ -319,6 +356,7 @@ export class LinkShaft extends THREE.Group {
     if (!this.lastPath) return;
     if (!this.lastPathValid) {
       this.glowMesh.visible = false;
+      this.clearArrowRearGlowMesh();
       return;
     }
     this.updateGlowMaterial(this.glowMesh.material);
@@ -331,10 +369,45 @@ export class LinkShaft extends THREE.Group {
     const arrowVisible = this.lastArrowLength > 0 &&
       this.lastPath.getPoint(this.glowShaftEnd).distanceToSquared(this.lastPath.getPoint(this.glowArrowEnd)) > 0;
     this.glowMesh.visible = shaftVisible || arrowVisible;
+    if (arrowVisible) {
+      this.ensureArrowRearGlowMesh();
+      this.arrowRearGlowMesh!.visible = true;
+      this.updateGlowMaterial(this.arrowRearGlowMesh!.material);
+      this.replaceGlowGeometry(this.arrowRearGlowMesh!, this.createArrowRearGlowGeometry());
+    } else {
+      this.clearArrowRearGlowMesh();
+    }
     const geometry = this.glowDashSegments === null
       ? this.createSolidGlowGeometry()
       : this.createDashedGlowGeometry(this.glowDashSegments);
     this.replaceGlowGeometry(this.glowMesh, geometry);
+  }
+
+  private createArrowGlowPath(): RibbonPath | null {
+    if (!this.lastPath) return null;
+    const arrowCurve = new TrimmedCurve(this.lastPath, this.glowShaftEnd, this.glowArrowEnd);
+    const arrowLength = arrowCurve.getLength();
+    if (this.lastArrowLength <= 0 || arrowLength <= 0) return null;
+
+    const sampleCount = Math.max(
+      this.lastCurved ? 15 : 9,
+      Math.ceil(arrowLength / Math.max(this.glowSpread * 1.5, 1)) + 1,
+    );
+    const points = Array.from({ length: sampleCount }, (_, index) =>
+      arrowCurve.getPointAt(index / (sampleCount - 1)));
+    return {
+      points,
+      innerRadii: points.map((_, index) =>
+        this.glowArrowRadius * (1 - index / (sampleCount - 1))),
+      capEnd: true,
+      extendEndCap: true,
+      flatEndExtensionRatio: ARROW_GLOW_TIP_EXTENSION_RATIO,
+    };
+  }
+
+  private createArrowRearGlowGeometry() {
+    const arrowPath = this.createArrowGlowPath();
+    return this.createRibbonGeometry(arrowPath ? [arrowPath] : []);
   }
 
   private createSolidGlowGeometry() {
@@ -343,21 +416,12 @@ export class LinkShaft extends THREE.Group {
     const points = Array.from({ length: shaftSampleCount - 1 }, (_, index) =>
       shaftCurve.getPointAt(index / (shaftSampleCount - 1)));
     const innerRadii = points.map(() => this.width / 2);
-    const arrowCurve = new TrimmedCurve(this.lastPath!, this.glowShaftEnd, this.glowArrowEnd);
-    const arrowLength = arrowCurve.getLength();
-    const arrowVisible = this.lastArrowLength > 0 && arrowLength > 0;
-    if (arrowVisible) {
+    const arrowPath = this.createArrowGlowPath();
+    if (arrowPath) {
       points.push(shaftCurve.getPointAt(1));
       innerRadii.push(this.width / 2);
-      const arrowSampleCount = Math.max(
-        this.lastCurved ? 15 : 9,
-        Math.ceil(arrowLength / Math.max(this.glowSpread * 1.5, 1)) + 1,
-      );
-      const arrowPoints = Array.from({ length: arrowSampleCount }, (_, index) =>
-        arrowCurve.getPointAt(index / (arrowSampleCount - 1)));
-      points.push(...arrowPoints);
-      innerRadii.push(...arrowPoints.map((_, index) =>
-        this.glowArrowRadius * (1 - index / (arrowSampleCount - 1))));
+      points.push(...arrowPath.points);
+      innerRadii.push(...arrowPath.innerRadii);
     } else {
       points.push(shaftCurve.getPointAt(1));
       innerRadii.push(this.width / 2);
@@ -369,7 +433,7 @@ export class LinkShaft extends THREE.Group {
       capEnd: true,
       extendStartCap: true,
       extendEndCap: true,
-      flatEndExtensionRatio: arrowVisible ? ARROW_GLOW_TIP_EXTENSION_RATIO : undefined,
+      flatEndExtensionRatio: arrowPath ? ARROW_GLOW_TIP_EXTENSION_RATIO : undefined,
     }]);
   }
 
@@ -386,50 +450,18 @@ export class LinkShaft extends THREE.Group {
         paths.push([start, end]);
       }
     }
-    const ribbonPaths: Array<{
-      points: THREE.Vector3[];
-      innerRadii: number[];
-      capStart?: boolean;
-      capEnd?: boolean;
-      extendStartCap?: boolean;
-      extendEndCap?: boolean;
-      flatEndExtensionRatio?: number;
-    }> = paths.map(points => ({
+    const ribbonPaths: RibbonPath[] = paths.map(points => ({
       points,
       innerRadii: points.map(() => this.width / 2),
       capStart: true,
       capEnd: true,
     }));
-    const arrowCurve = new TrimmedCurve(this.lastPath!, this.glowShaftEnd, this.glowArrowEnd);
-    const arrowLength = arrowCurve.getLength();
-    if (this.lastArrowLength > 0 && arrowLength > 0) {
-      const sampleCount = Math.max(
-        this.lastCurved ? 15 : 9,
-        Math.ceil(arrowLength / Math.max(this.glowSpread * 1.5, 1)) + 1,
-      );
-      const points = Array.from({ length: sampleCount }, (_, index) =>
-        arrowCurve.getPointAt(index / (sampleCount - 1)));
-      ribbonPaths.push({
-        points,
-        innerRadii: points.map((_, index) =>
-          this.glowArrowRadius * (1 - index / (sampleCount - 1))),
-        capEnd: true,
-        extendEndCap: true,
-        flatEndExtensionRatio: ARROW_GLOW_TIP_EXTENSION_RATIO,
-      });
-    }
+    const arrowPath = this.createArrowGlowPath();
+    if (arrowPath) ribbonPaths.push(arrowPath);
     return this.createRibbonGeometry(ribbonPaths);
   }
 
-  private createRibbonGeometry(paths: Array<{
-    points: THREE.Vector3[];
-    innerRadii: number[];
-    capStart?: boolean;
-    capEnd?: boolean;
-    extendStartCap?: boolean;
-    extendEndCap?: boolean;
-    flatEndExtensionRatio?: number;
-  }>) {
+  private createRibbonGeometry(paths: RibbonPath[]) {
     const centers: number[] = [];
     const tangents: number[] = [];
     const sides: number[] = [];
@@ -704,6 +736,9 @@ export class LinkShaft extends THREE.Group {
     ) return;
 
     this.updateRibbonPositions(this.glowMesh.geometry, camera, viewportHeight);
+    if (this.arrowRearGlowMesh) {
+      this.updateRibbonPositions(this.arrowRearGlowMesh.geometry, camera, viewportHeight);
+    }
     this.lastCameraMatrix.copy(camera.matrixWorld);
     this.lastProjectionMatrix.copy(camera.projectionMatrix);
     this.lastObjectMatrix.copy(this.matrixWorld);

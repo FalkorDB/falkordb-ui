@@ -544,6 +544,33 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
+  it("shows rear-side arrow glow without painting over the arrow core", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
+    shaft.update(start, end, null, 10, 20);
+
+    const frontGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const rearGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
+    const centers = rearGlow.geometry.getAttribute("ribbonCenter");
+    const positions = rearGlow.geometry.getAttribute("position");
+    const material = rearGlow.material as THREE.ShaderMaterial;
+
+    expect(frontGlow.material.depthTest).toBe(true);
+    expect(material.depthTest).toBe(false);
+    expect(material.depthWrite).toBe(false);
+    expect(material.uniforms.glowMaskCore?.value).toBe(1);
+    expect(centers).toBeDefined();
+    expect(Math.min(...Array.from({ length: centers.count }, (_, index) => centers.getX(index))))
+      .toBeGreaterThanOrEqual(170 - 1e-4);
+    expect(Math.max(...Array.from({ length: centers.count }, (_, index) => centers.getX(index))))
+      .toBeLessThanOrEqual(190 + 1e-4);
+    expect(positions.count).toBeGreaterThan(0);
+    expect(material.fragmentShader).toContain("vGlowCoreRatio");
+    expect(material.fragmentShader).toContain("vGlowFalloff");
+    expect(material.fragmentShader).toContain("discard");
+    shaft.dispose();
+  });
+
   it("extends the exposed tip of a dashed arrow halo without bridging the gap", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
@@ -568,6 +595,33 @@ describe("3D edge shaft", () => {
     expect(arrowTipCapVertices.every(index => Math.abs(positions.getX(index) - 193) < 1e-5)).toBe(true);
     expect(xValues.every(x => x <= 40 + 1e-5 || x >= 170 - 1e-5)).toBe(true);
     expect(connectedComponentCount(geometry)).toBe(2);
+    shaft.dispose();
+  });
+
+  it("keeps dashed rear-side arrow glow separate from dash gaps", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
+    shaft.update(
+      start,
+      end,
+      null,
+      10,
+      20,
+      6,
+      4,
+      [20, 0, 0, 40, 0, 0, 45, 0, 0, 65, 0, 0],
+    );
+
+    const linkGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const rearGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
+    const centers = rearGlow.geometry.getAttribute("ribbonCenter");
+
+    expect(connectedComponentCount(linkGlow.geometry)).toBe(3);
+    expect(connectedComponentCount(rearGlow.geometry)).toBe(1);
+    expect(Math.min(...Array.from({ length: centers.count }, (_, index) => centers.getX(index))))
+      .toBeGreaterThanOrEqual(166 - 1e-4);
+    expect(Math.max(...Array.from({ length: centers.count }, (_, index) => centers.getX(index))))
+      .toBeLessThanOrEqual(186 + 1e-4);
     shaft.dispose();
   });
 
@@ -853,7 +907,7 @@ describe("3D edge shaft", () => {
     },
   );
 
-  it("uses one continuous camera-facing mesh for shaft and arrow glow", () => {
+  it("uses one continuous camera-facing shaft-and-arrow glow plus a rear arrow halo", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -881,7 +935,7 @@ describe("3D edge shaft", () => {
       .filter(index => capEnds.getX(index) === 1
         && Math.abs(capFractions.getX(index) - 0.5) < 1e-6);
 
-    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(1);
+    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
     expect(shaft.getObjectByName("selected-link-arrow-glow")).toBeUndefined();
     expect(connectedComponentCount(glow.geometry)).toBe(1);
     expect(shaftRadii.length).toBeGreaterThan(0);
@@ -889,6 +943,8 @@ describe("3D edge shaft", () => {
     expect(arrowBaseRadii.some(radius => Math.abs(radius - 5) < 1e-4)).toBe(true);
     expect(arrowTipCap).toHaveLength(3);
     expect(arrowTipCap.map(index => sides.getX(index))).toEqual([-1, 0, 1]);
+    expect(connectedComponentCount((shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh).geometry))
+      .toBe(1);
     shaft.dispose();
   });
 
@@ -935,10 +991,39 @@ describe("3D edge shaft", () => {
         && Math.abs(capFractions.getX(index) - 0.5) < 1e-6
         && centers.getX(index) > 180);
 
-    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(1);
+    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
     expect(connectedComponentCount(glow.geometry)).toBe(3);
+    expect(connectedComponentCount(
+      (shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh).geometry,
+    )).toBe(1);
     expect(dashedGapCenters).toHaveLength(0);
     expect(arrowTip).toHaveLength(3);
+    shaft.dispose();
+  });
+
+  it("updates rear-side arrow glow to face each camera angle", () => {
+    const shaft = createGlowTestShaft();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+    const rearGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
+    const renderForCamera = (position: THREE.Vector3, up: THREE.Vector3) => {
+      camera.position.copy(position);
+      camera.up.copy(up);
+      camera.lookAt(180, 0, 0);
+      camera.updateMatrixWorld(true);
+      updateGlowForCamera(shaft, camera, createTestRenderer());
+      rearGlow.geometry.computeBoundingBox();
+      return rearGlow.geometry.boundingBox!;
+    };
+
+    const sideView = renderForCamera(new THREE.Vector3(180, 0, 100), new THREE.Vector3(0, 1, 0));
+    const sidePositions = Array.from(rearGlow.geometry.getAttribute("position").array);
+    expect(sideView.max.z - sideView.min.z).toBeLessThan(0.0001);
+
+    const topView = renderForCamera(new THREE.Vector3(180, 100, 0), new THREE.Vector3(0, 0, 1));
+    const topPositions = Array.from(rearGlow.geometry.getAttribute("position").array);
+    expect(topView.max.y - topView.min.y).toBeLessThan(0.0001);
+    expect(topView.max.z - topView.min.z).toBeGreaterThan(4);
+    expect(topPositions).not.toEqual(sidePositions);
     shaft.dispose();
   });
 
@@ -981,7 +1066,7 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("keeps the camera-facing link silhouette depth-tested without depth writes", () => {
+  it("keeps the link glow depth-tested and the rear arrow halo depth-independent", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -990,7 +1075,10 @@ describe("3D edge shaft", () => {
     expect(glow.material.side).toBe(THREE.DoubleSide);
     expect(glow.material.depthTest).toBe(true);
     expect(glow.material.depthWrite).toBe(false);
-    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(1);
+    const rearGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
+    expect(rearGlow.material.depthTest).toBe(false);
+    expect(rearGlow.material.depthWrite).toBe(false);
+    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
     shaft.dispose();
   });
 
@@ -1078,7 +1166,7 @@ describe("3D edge shaft", () => {
     expect(material.depthWrite).toBe(false);
     expect(material.uniforms.glowOpacity?.value).toBeCloseTo(0.72);
     expect(material.uniforms.glowColor?.value.getHexString()).toBe("3b82f6");
-    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(1);
+    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
     expect(shaft.getObjectByName("selected-link-arrow-glow")).toBeUndefined();
     expect(shaft.material.depthTest).toBe(true);
     const nodeMaterial = createGlowMaterial();
@@ -1130,10 +1218,16 @@ describe("3D edge shaft", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20);
+    const rearGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
+    const rearGeometryDisposed = vi.spyOn(rearGlow.geometry, "dispose");
+    const rearMaterialDisposed = vi.spyOn(rearGlow.material, "dispose");
     expect(shaft.getObjectByName("selected-link-glow")).toBeDefined();
 
     shaft.setGlowStyle([59, 130, 246], 0, 6, true);
     expect(shaft.getObjectByName("selected-link-glow")).toBeUndefined();
+    expect(shaft.getObjectByName("selected-link-arrow-rear-glow")).toBeUndefined();
+    expect(rearGeometryDisposed).toHaveBeenCalledOnce();
+    expect(rearMaterialDisposed).toHaveBeenCalledOnce();
 
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.setGlowStyle([59, 130, 246], 0.72, 0, true);
@@ -1172,6 +1266,7 @@ describe("3D edge shaft", () => {
       .toBeCloseTo(197);
     expect(Array.from({ length: innerRadii.count }, (_, index) => innerRadii.getX(index))
       .every(radius => radius === 1)).toBe(true);
+    expect(shaft.getObjectByName("selected-link-arrow-rear-glow")).toBeUndefined();
   });
 
   it("hides degenerate/overlapping shafts without invalid vertices", () => {

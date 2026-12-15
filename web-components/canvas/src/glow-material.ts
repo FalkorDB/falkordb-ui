@@ -73,11 +73,12 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
   });
 }
 
-export function createLinkGlowMaterial(): THREE.ShaderMaterial {
+export function createLinkGlowMaterial(options: { depthTest?: boolean; maskCore?: boolean } = {}): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       glowColor: { value: new THREE.Color() },
       glowOpacity: { value: 0 },
+      glowMaskCore: { value: options.maskCore ? 1 : 0 },
     },
     vertexShader: `
       attribute float glowFalloff;
@@ -94,10 +95,12 @@ export function createLinkGlowMaterial(): THREE.ShaderMaterial {
     fragmentShader: `
       uniform vec3 glowColor;
       uniform float glowOpacity;
+      uniform float glowMaskCore;
       varying float vGlowFalloff;
       varying float vGlowCoreRatio;
 
       void main() {
+        if (glowMaskCore > 0.5 && vGlowFalloff < vGlowCoreRatio) discard;
         float coreRatio = clamp(vGlowCoreRatio, 0.0, 1.0);
         float radialProgress = clamp(
           (vGlowFalloff - coreRatio) / max(1.0 - coreRatio, 0.00001),
@@ -112,7 +115,7 @@ export function createLinkGlowMaterial(): THREE.ShaderMaterial {
     `,
     side: THREE.DoubleSide,
     transparent: true,
-    depthTest: true,
+    depthTest: options.depthTest ?? true,
     depthWrite: false,
   });
 }
