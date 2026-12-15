@@ -1213,12 +1213,16 @@ describe("3D scene objects", () => {
     const node = nodeObject(canvas, 2);
     const link = canvas.getGraphData().links[0];
     const shaft = (last3D().props.get("linkThreeObject") as (link: GraphLink) => LinkShaft)(link);
+    shaft.update(new Vector3(0, 0, 0), new Vector3(100, 0, 0), null, 0, 20);
     const linkBody = shaft.children.find(child => child instanceof Mesh)!;
     const linkGlow = shaft.getObjectByName("selected-link-glow")!;
     const title = shaft.label as Sprite;
 
-    expect(linkBody.renderOrder).toBeLessThan(node.body.renderOrder);
-    expect(node.body.renderOrder).toBeLessThan(linkGlow.renderOrder);
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-rear-glow")!;
+
+    expect(linkBody.renderOrder).toBeLessThan(linkGlow.renderOrder);
+    expect(linkGlow.renderOrder).toBeLessThan(node.body.renderOrder);
+    expect(arrowGlow.renderOrder).toBeLessThan(node.body.renderOrder);
     expect(linkGlow.renderOrder).toBeLessThan(node.selectedGlow!.renderOrder);
     expect(node.selectedGlow!.renderOrder).toBeLessThan(node.outline.renderOrder);
     expect(node.outline.renderOrder).toBeLessThan(node.caption!.renderOrder);

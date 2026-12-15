@@ -309,7 +309,7 @@ export class LinkShaft extends THREE.Group {
     if (!this.arrowRearGlowMesh) {
       this.arrowRearGlowMesh = this.createGlowMesh(
         "selected-link-arrow-rear-glow",
-        { depthTest: false, maskCore: true },
+        { depthTest: true, maskCore: true },
       );
       this.arrowRearGlowMesh.renderOrder = (this.glowMesh?.renderOrder ?? -1) + 0.5;
       this.add(this.arrowRearGlowMesh);
@@ -405,7 +405,9 @@ export class LinkShaft extends THREE.Group {
       points,
       innerRadii: points.map((_, index) =>
         this.glowArrowRadius * (1 - index / (sampleCount - 1))),
+      capStart: true,
       capEnd: true,
+      extendStartCap: true,
       extendEndCap: true,
       flatEndExtensionRatio: ARROW_GLOW_TIP_EXTENSION_RATIO,
     };

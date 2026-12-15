@@ -2099,7 +2099,7 @@ export class Graph3D {
     if (index === undefined) return;
     const { renderOrderNodeCount: nodeCount, renderOrderLinkCount: linkCount } = this;
     const bodyLayerSize = nodeCount + linkCount;
-    parts.body.renderOrder = linkCount + index;
+    parts.body.renderOrder = linkCount * 2 + index;
     if (parts.selectedGlow) parts.selectedGlow.renderOrder = bodyLayerSize + linkCount + index;
     if (parts.expansionGlow) parts.expansionGlow.renderOrder = bodyLayerSize + linkCount + index;
     parts.outline.renderOrder = bodyLayerSize * 2 + index;
@@ -2112,7 +2112,7 @@ export class Graph3D {
     const { renderOrderNodeCount: nodeCount, renderOrderLinkCount: linkCount } = this;
     const bodyLayerSize = nodeCount + linkCount;
     const shaftOrder = index;
-    const glowOrder = bodyLayerSize + index;
+    const glowOrder = linkCount + index;
     const labelOrder = bodyLayerSize * 2 + nodeCount * 2 + index;
     if (parts.shaft) parts.shaft.setRenderOrder(shaftOrder, glowOrder, labelOrder);
     if (parts.dashedLine) parts.dashedLine.renderOrder = shaftOrder;
