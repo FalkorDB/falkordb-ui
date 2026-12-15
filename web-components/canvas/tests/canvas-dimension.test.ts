@@ -3434,8 +3434,12 @@ describe("3D custom renderers and links", () => {
       ?? new Vector3(arrowHeadDistance, 0, 0);
     const glow = shaft.getObjectByName("selected-link-glow") as Mesh;
     const glowBounds = new Box3().setFromBufferAttribute(glow.geometry.getAttribute("position"));
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as Mesh;
+    const arrowGlowBounds = new Box3().setFromBufferAttribute(arrowGlow.geometry.getAttribute("position"));
     expect(glowBounds.containsPoint(arrowTail)).toBe(true);
-    expect(glowBounds.containsPoint(arrowTip)).toBe(true);
+    expect(glowBounds.containsPoint(arrowTip)).toBe(false);
+    expect(arrowGlowBounds.containsPoint(arrowTail)).toBe(true);
+    expect(arrowGlowBounds.containsPoint(arrowTip)).toBe(true);
     expect(shaft.getObjectByName("selected-link-arrow-glow")).toBeUndefined();
   });
 

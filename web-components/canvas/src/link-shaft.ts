@@ -6,8 +6,7 @@ import {
 } from "./canvas-utils.js";
 import { getThreeDGlowSpreadWorldUnits, getThreeDPixelsPerWorldUnit } from "./three-d-glow-utils.js";
 
-const ARROW_GLOW_TIP_EXTENSION_RATIO = 0.5;
-const ARROW_REAR_GLOW_DEPTH_OFFSET_RATIO = 0.1;
+const ARROW_GLOW_TIP_EXTENSION_RATIO = 1;
 
 type RibbonCapGroup = {
   totalLength: number;
@@ -308,16 +307,22 @@ export class LinkShaft extends THREE.Group {
 
   private ensureArrowRearGlowMesh() {
     if (!this.arrowRearGlowMesh) {
-      this.arrowRearGlowMesh = this.createGlowMesh("selected-link-arrow-rear-glow", true);
+      this.arrowRearGlowMesh = this.createGlowMesh(
+        "selected-link-arrow-rear-glow",
+        { depthTest: false, maskCore: true },
+      );
       this.arrowRearGlowMesh.renderOrder = (this.glowMesh?.renderOrder ?? -1) + 0.5;
       this.add(this.arrowRearGlowMesh);
     }
   }
 
-  private createGlowMesh(name: string, maskCore = false) {
+  private createGlowMesh(
+    name: string,
+    options: { depthTest?: boolean; maskCore?: boolean } = {},
+  ) {
     const mesh = new THREE.Mesh(
       new THREE.BufferGeometry(),
-      createLinkGlowMaterial({ depthTest: true, maskCore }),
+      createLinkGlowMaterial({ depthTest: options.depthTest ?? true, maskCore: options.maskCore }),
     );
     mesh.name = name;
     mesh.renderOrder = -1;
@@ -369,7 +374,7 @@ export class LinkShaft extends THREE.Group {
       : this.glowDashSegments.length > 0;
     const arrowVisible = this.lastArrowLength > 0 &&
       this.lastPath.getPoint(this.glowShaftEnd).distanceToSquared(this.lastPath.getPoint(this.glowArrowEnd)) > 0;
-    this.glowMesh.visible = shaftVisible || arrowVisible;
+    this.glowMesh.visible = shaftVisible;
     if (arrowVisible) {
       this.ensureArrowRearGlowMesh();
       this.arrowRearGlowMesh!.visible = true;
@@ -418,23 +423,15 @@ export class LinkShaft extends THREE.Group {
       shaftCurve.getPointAt(index / (shaftSampleCount - 1)));
     const innerRadii = points.map(() => this.width / 2);
     const arrowPath = this.createArrowGlowPath();
-    if (arrowPath) {
-      points.push(shaftCurve.getPointAt(1));
-      innerRadii.push(this.width / 2);
-      points.push(...arrowPath.points);
-      innerRadii.push(...arrowPath.innerRadii);
-    } else {
-      points.push(shaftCurve.getPointAt(1));
-      innerRadii.push(this.width / 2);
-    }
+    points.push(shaftCurve.getPointAt(1));
+    innerRadii.push(this.width / 2);
     return this.createRibbonGeometry([{
       points,
       innerRadii,
       capStart: true,
-      capEnd: true,
+      capEnd: !arrowPath,
       extendStartCap: true,
-      extendEndCap: true,
-      flatEndExtensionRatio: arrowPath ? ARROW_GLOW_TIP_EXTENSION_RATIO : undefined,
+      extendEndCap: !arrowPath,
     }]);
   }
 
@@ -457,8 +454,6 @@ export class LinkShaft extends THREE.Group {
       capStart: true,
       capEnd: true,
     }));
-    const arrowPath = this.createArrowGlowPath();
-    if (arrowPath) ribbonPaths.push(arrowPath);
     return this.createRibbonGeometry(ribbonPaths);
   }
 
@@ -738,12 +733,7 @@ export class LinkShaft extends THREE.Group {
 
     this.updateRibbonPositions(this.glowMesh.geometry, camera, viewportHeight);
     if (this.arrowRearGlowMesh) {
-      this.updateRibbonPositions(
-        this.arrowRearGlowMesh.geometry,
-        camera,
-        viewportHeight,
-        this.glowArrowRadius * ARROW_REAR_GLOW_DEPTH_OFFSET_RATIO,
-      );
+      this.updateRibbonPositions(this.arrowRearGlowMesh.geometry, camera, viewportHeight);
     }
     this.lastCameraMatrix.copy(camera.matrixWorld);
     this.lastProjectionMatrix.copy(camera.projectionMatrix);
@@ -805,7 +795,6 @@ export class LinkShaft extends THREE.Group {
     geometry: THREE.BufferGeometry,
     camera: THREE.Camera | null,
     viewportHeight = 0,
-    depthOffset = 0,
   ) {
     const positions = geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
     const centers = geometry.getAttribute("ribbonCenter") as THREE.BufferAttribute | undefined;
@@ -932,7 +921,6 @@ export class LinkShaft extends THREE.Group {
       coreRatios.setX(index, outerRadius > 0 ? innerRadius / outerRadius : 1);
       radii.setX(index, radius);
       this.offsetWorld.copy(this.centerWorld)
-        .addScaledVector(this.cameraDirection, -depthOffset)
         .addScaledVector(this.facingSide, sides.getX(index) * radius);
       this.offsetLocal.copy(this.offsetWorld);
       if (camera) this.offsetLocal.applyMatrix4(this.inverseWorldMatrix);

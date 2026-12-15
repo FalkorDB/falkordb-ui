@@ -85,8 +85,15 @@ describe("3D edge shaft", () => {
     }
     if (selectedIndex < 0) throw new Error("Expected an outer selected-link glow vertex.");
 
+    const centerIndex = Array.from({ length: positions.count }, (_, index) => index)
+      .find(index =>
+        sides.getX(index) === 0
+        && new THREE.Vector3().fromBufferAttribute(centers, index).distanceToSquared(
+          new THREE.Vector3().fromBufferAttribute(centers, selectedIndex),
+        ) < 1e-8);
+    if (centerIndex === undefined) throw new Error("Expected a center vertex for the glow cross-section.");
     const center = new THREE.Vector3()
-      .fromBufferAttribute(centers, selectedIndex)
+      .fromBufferAttribute(positions, centerIndex)
       .applyMatrix4(mesh.matrixWorld);
     const position = new THREE.Vector3()
       .fromBufferAttribute(positions, selectedIndex)
@@ -123,6 +130,7 @@ describe("3D edge shaft", () => {
       const shaft = createGlowTestShaft();
       updateGlowForCamera(shaft, camera, createTestRenderer());
       const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+      const arrowGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
       const referenceSpaceSpreadCap = 190 * glowReferencePixelsPerWorldUnit * 0.1;
       const expectedSpread = Math.min(
         glowSpread * glowReferencePixelsPerWorldUnit * response,
@@ -134,7 +142,7 @@ describe("3D edge shaft", () => {
         measureProjectedSpread(shaftGlow, camera, 600, 85),
       ).toBeCloseTo(expectedSpread, 1);
       expect(
-        measureProjectedSpread(shaftGlow, camera, 600, 170),
+        measureProjectedSpread(arrowGlow, camera, 600, 170),
       ).toBeCloseTo(expectedSpread, 1);
       shaft.dispose();
     }
@@ -300,12 +308,13 @@ describe("3D edge shaft", () => {
       camera.updateMatrixWorld(true);
       updateGlowForCamera(shaft, camera, createTestRenderer());
       const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+      const arrowGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
 
       expect(
         measureProjectedSpread(shaftGlow, camera, 600, 85),
       ).toBeCloseTo(glowSpread * glowReferencePixelsPerWorldUnit * response, 1);
       expect(
-        measureProjectedSpread(shaftGlow, camera, 600, 170),
+        measureProjectedSpread(arrowGlow, camera, 600, 170),
       ).toBeCloseTo(glowSpread * glowReferencePixelsPerWorldUnit * response, 1);
     }
 
@@ -378,13 +387,13 @@ describe("3D edge shaft", () => {
     shaft.update(start, end, null, 10, 20, 6, 4);
 
     const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
-    const centers = glow.geometry.getAttribute("ribbonCenter");
-    const positions = glow.geometry.getAttribute("position");
-    const sides = glow.geometry.getAttribute("ribbonSide");
-    const capEnds = glow.geometry.getAttribute("ribbonCapEnd");
-    const capFractions = glow.geometry.getAttribute("ribbonCapFraction");
-    const endpointX = (capEnd: -1 | 1, capFraction: number) => {
-      const tipIndex = Array.from({ length: centers.count }, (_, index) => index)
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
+    const endpointX = (geometry: THREE.BufferGeometry, capEnd: -1 | 1, capFraction: number) => {
+      const positions = geometry.getAttribute("position");
+      const sides = geometry.getAttribute("ribbonSide");
+      const capEnds = geometry.getAttribute("ribbonCapEnd");
+      const capFractions = geometry.getAttribute("ribbonCapFraction");
+      const tipIndex = Array.from({ length: positions.count }, (_, index) => index)
         .find(index => capEnds.getX(index) === capEnd
           && sides.getX(index) === 0
           && Math.abs(capFractions.getX(index) - capFraction) < 1e-6);
@@ -396,8 +405,8 @@ describe("3D edge shaft", () => {
     shaftBody.geometry.computeBoundingBox();
     expect(shaftBody.geometry.boundingBox?.min.x).toBeCloseTo(10);
     expect(shaftBody.geometry.boundingBox?.max.x).toBeCloseTo(166);
-    expect(endpointX(-1, 0)).toBeCloseTo(3);
-    expect(endpointX(1, 0.5)).toBeCloseTo(189);
+    expect(endpointX(glow.geometry, -1, 0)).toBeCloseTo(3);
+    expect(endpointX(arrowGlow.geometry, 1, 0)).toBeCloseTo(192);
     shaft.dispose();
   });
 
@@ -411,11 +420,17 @@ describe("3D edge shaft", () => {
       updateGlowForCamera(shaft, camera, createTestRenderer());
 
       const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
-      const positions = glow.geometry.getAttribute("position");
-      const sides = glow.geometry.getAttribute("ribbonSide");
-      const capEnds = glow.geometry.getAttribute("ribbonCapEnd");
-      const capFractions = glow.geometry.getAttribute("ribbonCapFraction");
-      const extensions = (capEnd: -1 | 1, endpointX: number, capFraction: number) => {
+      const arrowGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
+      const extensions = (
+        mesh: THREE.Mesh,
+        capEnd: -1 | 1,
+        endpointX: number,
+        capFraction: number,
+      ) => {
+        const positions = mesh.geometry.getAttribute("position");
+        const sides = mesh.geometry.getAttribute("ribbonSide");
+        const capEnds = mesh.geometry.getAttribute("ribbonCapEnd");
+        const capFractions = mesh.geometry.getAttribute("ribbonCapFraction");
         const apexIndex = Array.from({ length: positions.count }, (_, index) => index)
           .find(index => capEnds.getX(index) === capEnd
             && sides.getX(index) === 0
@@ -424,14 +439,14 @@ describe("3D edge shaft", () => {
 
         const capApex = new THREE.Vector3()
           .fromBufferAttribute(positions, apexIndex)
-          .applyMatrix4(glow.matrixWorld)
+          .applyMatrix4(mesh.matrixWorld)
           .project(camera);
         const endpoint = new THREE.Vector3(endpointX, 0, 0).project(camera);
         return Math.hypot((capApex.x - endpoint.x) * 400, (capApex.y - endpoint.y) * 300);
       };
       const result = {
-        source: extensions(-1, 0, 0),
-        target: extensions(1, 190, 0.5),
+        source: extensions(glow, -1, 0, 0),
+        target: extensions(arrowGlow, 1, 190, 0),
       };
       shaft.dispose();
       return result;
@@ -471,18 +486,23 @@ describe("3D edge shaft", () => {
     expect(positions.getX(1)).toBe(150);
   });
 
-  it("keeps one connected glow from the clipped shaft through the arrow tip", () => {
+  it("keeps shaft and arrow glow connected at the native arrow base", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
 
     const shaftGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
     shaft.updateMatrixWorld(true);
     const shaftBounds = new THREE.Box3().setFromObject(shaftGlow);
+    const arrowBounds = new THREE.Box3().setFromObject(arrowGlow);
 
     expect(shaftBounds.min.x).toBeCloseTo(3);
-    expect(shaftBounds.max.x).toBeCloseTo(189);
+    expect(shaftBounds.max.x).toBeCloseTo(166);
+    expect(arrowBounds.min.x).toBeCloseTo(166);
+    expect(arrowBounds.max.x).toBeCloseTo(192);
     expect(connectedComponentCount(shaftGlow.geometry)).toBe(1);
+    expect(connectedComponentCount(arrowGlow.geometry)).toBe(1);
     shaft.dispose();
   });
 
@@ -528,18 +548,18 @@ describe("3D edge shaft", () => {
     shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
     shaft.update(start, end, null, 10, 20);
 
-    const geometry = (shaft.getObjectByName("selected-link-glow") as THREE.Mesh).geometry;
+    const geometry = (shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh).geometry;
     const positions = geometry.getAttribute("position");
     const sides = geometry.getAttribute("ribbonSide");
     const capEnds = geometry.getAttribute("ribbonCapEnd");
     const capFractions = geometry.getAttribute("ribbonCapFraction");
     const capVertices = Array.from({ length: positions.count }, (_, index) => index)
       .filter(index => capEnds.getX(index) === 1
-        && Math.abs(capFractions.getX(index) - 0.5) < 1e-6);
+        && Math.abs(capFractions.getX(index)) < 1e-6);
 
     expect(capVertices).toHaveLength(3);
     expect(capVertices.map(index => sides.getX(index))).toEqual([-1, 0, 1]);
-    expect(capVertices.every(index => Math.abs(positions.getX(index) - 193) < 1e-5)).toBe(true);
+    expect(capVertices.every(index => Math.abs(positions.getX(index) - 196) < 1e-5)).toBe(true);
     expect(connectedComponentCount(geometry)).toBe(1);
     shaft.dispose();
   });
@@ -556,7 +576,7 @@ describe("3D edge shaft", () => {
     const material = rearGlow.material as THREE.ShaderMaterial;
 
     expect(frontGlow.material.depthTest).toBe(true);
-    expect(material.depthTest).toBe(true);
+    expect(material.depthTest).toBe(false);
     expect(material.depthWrite).toBe(false);
     expect(material.uniforms.glowMaskCore?.value).toBe(1);
     expect(centers).toBeDefined();
@@ -564,6 +584,10 @@ describe("3D edge shaft", () => {
       .toBeGreaterThanOrEqual(170 - 1e-4);
     expect(Math.max(...Array.from({ length: centers.count }, (_, index) => centers.getX(index))))
       .toBeLessThanOrEqual(190 + 1e-4);
+    expect(Math.max(...Array.from({
+      length: frontGlow.geometry.getAttribute("ribbonCenter").count,
+    }, (_, index) => frontGlow.geometry.getAttribute("ribbonCenter").getX(index))))
+      .toBeLessThanOrEqual(170 + 1e-4);
     expect(positions.count).toBeGreaterThan(0);
     expect(material.fragmentShader).toContain("vGlowCoreRatio");
     expect(material.fragmentShader).toContain("vGlowFalloff");
@@ -571,10 +595,11 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("offsets rear arrow glow toward the camera while retaining depth testing", () => {
+  it("keeps the rear arrow halo aligned with the arrow and above its body paint layer", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
     shaft.update(start, end, null, 10, 20);
+    shaft.setRenderOrder(1, 10, 20);
     shaft.updateMatrixWorld(true);
 
     const frontGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
@@ -608,27 +633,16 @@ describe("3D edge shaft", () => {
       .fromBufferAttribute(rearPositions, centerIndex!)
       .applyMatrix4(rearGlow.matrixWorld);
     const towardCamera = camera.getWorldDirection(new THREE.Vector3()).negate().normalize();
-    const expectedOffset = 0.1 * (20 * 0.25);
+    const material = rearGlow.material as THREE.ShaderMaterial;
     const frontCenters = frontGlow.geometry.getAttribute("ribbonCenter");
-    const frontSides = frontGlow.geometry.getAttribute("ribbonSide");
-    const frontPositions = frontGlow.geometry.getAttribute("position");
-    const matchingFrontIndex = Array.from({ length: frontCenters.count }, (_, index) => index)
-      .find(index =>
-        frontSides.getX(index) === 0
-        && new THREE.Vector3().fromBufferAttribute(frontCenters, index).distanceToSquared(
-          new THREE.Vector3().fromBufferAttribute(rearCenters, centerIndex!),
-        ) < 1e-8);
-    expect(matchingFrontIndex).toBeDefined();
-    const frontCenter = new THREE.Vector3()
-      .fromBufferAttribute(frontCenters, matchingFrontIndex!)
-      .applyMatrix4(frontGlow.matrixWorld);
-    const frontPosition = new THREE.Vector3()
-      .fromBufferAttribute(frontPositions, matchingFrontIndex!)
-      .applyMatrix4(frontGlow.matrixWorld);
 
-    expect(rearPosition.clone().sub(rearCenter).dot(towardCamera)).toBeCloseTo(expectedOffset, 3);
-    expect(frontPosition.distanceTo(frontCenter)).toBeCloseTo(0, 3);
-    expect((rearGlow.material as THREE.ShaderMaterial).depthTest).toBe(true);
+    expect(rearPosition.clone().sub(rearCenter).dot(towardCamera)).toBeCloseTo(0, 3);
+    expect(Math.max(...Array.from({ length: frontCenters.count }, (_, index) => frontCenters.getX(index))))
+      .toBeCloseTo(170);
+    expect(material.depthTest).toBe(false);
+    expect(material.uniforms.glowMaskCore?.value).toBe(1);
+    expect(frontGlow.renderOrder).toBe(10);
+    expect(rearGlow.renderOrder).toBe(10.5);
     shaft.dispose();
   });
 
@@ -637,7 +651,8 @@ describe("3D edge shaft", () => {
     shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
     shaft.update(start, end, null, 10, 20, 0, 0, [20, 0, 0, 40, 0, 0]);
 
-    const geometry = (shaft.getObjectByName("selected-link-glow") as THREE.Mesh).geometry;
+    const geometry = (shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh).geometry;
+    const shaftGeometry = (shaft.getObjectByName("selected-link-glow") as THREE.Mesh).geometry;
     const positions = geometry.getAttribute("position");
     const centers = geometry.getAttribute("ribbonCenter");
     const sides = geometry.getAttribute("ribbonSide");
@@ -646,16 +661,20 @@ describe("3D edge shaft", () => {
     const falloffs = geometry.getAttribute("glowFalloff");
     const arrowTipCapVertices = Array.from({ length: positions.count }, (_, index) => index)
       .filter(index => capEnds.getX(index) === 1
-        && Math.abs(capFractions.getX(index) - 0.5) < 1e-6
+        && Math.abs(capFractions.getX(index)) < 1e-6
         && falloffs.getX(index) === 1
         && centers.getX(index) > 160);
-    const xValues = Array.from({ length: positions.count }, (_, index) => positions.getX(index));
+    const shaftPositions = shaftGeometry.getAttribute("position");
+    const shaftXValues = Array.from(
+      { length: shaftPositions.count },
+      (_, index) => shaftPositions.getX(index),
+    );
 
     expect(arrowTipCapVertices).toHaveLength(2);
     expect(arrowTipCapVertices.map(index => sides.getX(index))).toEqual([-1, 1]);
-    expect(arrowTipCapVertices.every(index => Math.abs(positions.getX(index) - 193) < 1e-5)).toBe(true);
-    expect(xValues.every(x => x <= 40 + 1e-5 || x >= 170 - 1e-5)).toBe(true);
-    expect(connectedComponentCount(geometry)).toBe(2);
+    expect(arrowTipCapVertices.every(index => Math.abs(positions.getX(index) - 196) < 1e-5)).toBe(true);
+    expect(shaftXValues.every(x => x <= 40 + 1e-5)).toBe(true);
+    expect(connectedComponentCount(geometry)).toBe(1);
     shaft.dispose();
   });
 
@@ -677,7 +696,7 @@ describe("3D edge shaft", () => {
     const rearGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
     const centers = rearGlow.geometry.getAttribute("ribbonCenter");
 
-    expect(connectedComponentCount(linkGlow.geometry)).toBe(3);
+    expect(connectedComponentCount(linkGlow.geometry)).toBe(2);
     expect(connectedComponentCount(rearGlow.geometry)).toBe(1);
     expect(Math.min(...Array.from({ length: centers.count }, (_, index) => centers.getX(index))))
       .toBeGreaterThanOrEqual(166 - 1e-4);
@@ -806,7 +825,7 @@ describe("3D edge shaft", () => {
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
 
-    const arrowGlow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
     shaft.updateMatrixWorld(true);
     const positions = arrowGlow.geometry.getAttribute("position");
     const centers = arrowGlow.geometry.getAttribute("ribbonCenter");
@@ -830,7 +849,7 @@ describe("3D edge shaft", () => {
     }
     const tipCap = Array.from({ length: positions.count }, (_, index) => index)
       .filter(index => capEnds.getX(index) === 1
-        && Math.abs(capFractions.getX(index) - 0.5) < 1e-6);
+        && Math.abs(capFractions.getX(index)) < 1e-6);
     const tipRadii = tipCap
       .filter(index => sides.getX(index) !== 0)
       .map(index => Math.hypot(positions.getY(index), positions.getZ(index)));
@@ -839,7 +858,7 @@ describe("3D edge shaft", () => {
       .map(index => Math.hypot(positions.getY(index), positions.getZ(index)));
 
     expect(arrowBounds.min.x).toBeCloseTo(166);
-    expect(arrowBounds.max.x).toBeCloseTo(189);
+    expect(arrowBounds.max.x).toBeCloseTo(192);
     expect(boundsSize.y).toBeCloseTo(22);
     expect(boundsSize.z).toBeCloseTo(0);
     expect(tipCap).toHaveLength(3);
@@ -889,7 +908,7 @@ describe("3D edge shaft", () => {
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
 
-    const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const glow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
     const centers = glow.geometry.getAttribute("ribbonCenter");
     const sides = glow.geometry.getAttribute("ribbonSide");
     const radii = glow.geometry.getAttribute("ribbonRadius");
@@ -903,7 +922,7 @@ describe("3D edge shaft", () => {
 
     const tipOuterRadii = Array.from({ length: centers.count }, (_, index) => index)
       .filter(index => capEnds.getX(index) === 1
-        && Math.abs(capFractions.getX(index) - 0.5) < 1e-6
+        && Math.abs(capFractions.getX(index)) < 1e-6
         && sides.getX(index) !== 0)
       .map(index => radii.getX(index));
     expect(tipOuterRadii.length).toBeGreaterThan(0);
@@ -968,7 +987,7 @@ describe("3D edge shaft", () => {
     },
   );
 
-  it("uses one continuous camera-facing shaft-and-arrow glow plus a rear arrow halo", () => {
+  it("keeps the shaft and arrow glow in separate meshes to avoid double painting", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -977,8 +996,12 @@ describe("3D edge shaft", () => {
     const centers = glow.geometry.getAttribute("ribbonCenter");
     const sides = glow.geometry.getAttribute("ribbonSide");
     const innerRadii = glow.geometry.getAttribute("ribbonInnerRadius");
-    const capEnds = glow.geometry.getAttribute("ribbonCapEnd");
-    const capFractions = glow.geometry.getAttribute("ribbonCapFraction");
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
+    const arrowCenters = arrowGlow.geometry.getAttribute("ribbonCenter");
+    const arrowSides = arrowGlow.geometry.getAttribute("ribbonSide");
+    const arrowInnerRadii = arrowGlow.geometry.getAttribute("ribbonInnerRadius");
+    const capEnds = arrowGlow.geometry.getAttribute("ribbonCapEnd");
+    const capFractions = arrowGlow.geometry.getAttribute("ribbonCapFraction");
     expect(centers).toBeDefined();
     expect(sides).toBeDefined();
     expect(innerRadii).toBeDefined();
@@ -989,23 +1012,26 @@ describe("3D edge shaft", () => {
     const shaftRadii = Array.from({ length: centers.count }, (_, index) => index)
       .filter(index => sides.getX(index) === 0 && centers.getX(index) < 165)
       .map(index => innerRadii.getX(index));
-    const arrowBaseRadii = Array.from({ length: centers.count }, (_, index) => index)
+    const shaftBaseRadii = Array.from({ length: centers.count }, (_, index) => index)
       .filter(index => sides.getX(index) === 0 && Math.abs(centers.getX(index) - 166) < 1e-4)
       .map(index => innerRadii.getX(index));
-    const arrowTipCap = Array.from({ length: centers.count }, (_, index) => index)
+    const arrowBaseRadii = Array.from({ length: arrowCenters.count }, (_, index) => index)
+      .filter(index => arrowSides.getX(index) === 0 && Math.abs(arrowCenters.getX(index) - 166) < 1e-4)
+      .map(index => arrowInnerRadii.getX(index));
+    const arrowTipCap = Array.from({ length: arrowCenters.count }, (_, index) => index)
       .filter(index => capEnds.getX(index) === 1
-        && Math.abs(capFractions.getX(index) - 0.5) < 1e-6);
+        && Math.abs(capFractions.getX(index)) < 1e-6);
 
     expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
     expect(shaft.getObjectByName("selected-link-arrow-glow")).toBeUndefined();
     expect(connectedComponentCount(glow.geometry)).toBe(1);
     expect(shaftRadii.length).toBeGreaterThan(0);
     expect(shaftRadii.every(radius => Math.abs(radius - 1) < 1e-4)).toBe(true);
-    expect(arrowBaseRadii.some(radius => Math.abs(radius - 5) < 1e-4)).toBe(true);
+    expect(shaftBaseRadii).toContain(1);
+    expect(arrowBaseRadii).toContain(5);
     expect(arrowTipCap).toHaveLength(3);
-    expect(arrowTipCap.map(index => sides.getX(index))).toEqual([-1, 0, 1]);
-    expect(connectedComponentCount((shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh).geometry))
-      .toBe(1);
+    expect(arrowTipCap.map(index => arrowSides.getX(index))).toEqual([-1, 0, 1]);
+    expect(connectedComponentCount(arrowGlow.geometry)).toBe(1);
     shaft.dispose();
   });
 
@@ -1018,11 +1044,18 @@ describe("3D edge shaft", () => {
     const centers = glow.geometry.getAttribute("ribbonCenter");
     const sides = glow.geometry.getAttribute("ribbonSide");
     const innerRadii = glow.geometry.getAttribute("ribbonInnerRadius");
-    const arrowBaseRadii = Array.from({ length: centers.count }, (_, index) => index)
+    const shaftBaseRadii = Array.from({ length: centers.count }, (_, index) => index)
       .filter(index => sides.getX(index) === 0 && Math.abs(centers.getX(index) - 170) < 1e-4)
       .map(index => innerRadii.getX(index));
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
+    const arrowCenters = arrowGlow.geometry.getAttribute("ribbonCenter");
+    const arrowSides = arrowGlow.geometry.getAttribute("ribbonSide");
+    const arrowInnerRadii = arrowGlow.geometry.getAttribute("ribbonInnerRadius");
+    const arrowBaseRadii = Array.from({ length: arrowCenters.count }, (_, index) => index)
+      .filter(index => arrowSides.getX(index) === 0 && Math.abs(arrowCenters.getX(index) - 170) < 1e-4)
+      .map(index => arrowInnerRadii.getX(index));
 
-    expect(arrowBaseRadii).toContain(1);
+    expect(shaftBaseRadii).toContain(1);
     expect(arrowBaseRadii).toContain(5);
     shaft.dispose();
   });
@@ -1043,19 +1076,21 @@ describe("3D edge shaft", () => {
 
     const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
     const centers = glow.geometry.getAttribute("ribbonCenter");
-    const capEnds = glow.geometry.getAttribute("ribbonCapEnd");
-    const capFractions = glow.geometry.getAttribute("ribbonCapFraction");
     const dashedGapCenters = Array.from({ length: centers.count }, (_, index) => index)
       .filter(index => centers.getX(index) > 40 && centers.getX(index) < 45);
-    const arrowTip = Array.from({ length: centers.count }, (_, index) => index)
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
+    const arrowCenters = arrowGlow.geometry.getAttribute("ribbonCenter");
+    const capEnds = arrowGlow.geometry.getAttribute("ribbonCapEnd");
+    const capFractions = arrowGlow.geometry.getAttribute("ribbonCapFraction");
+    const arrowTip = Array.from({ length: arrowCenters.count }, (_, index) => index)
       .filter(index => capEnds.getX(index) === 1
-        && Math.abs(capFractions.getX(index) - 0.5) < 1e-6
-        && centers.getX(index) > 180);
+        && Math.abs(capFractions.getX(index)) < 1e-6
+        && arrowCenters.getX(index) > 180);
 
     expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
-    expect(connectedComponentCount(glow.geometry)).toBe(3);
+    expect(connectedComponentCount(glow.geometry)).toBe(2);
     expect(connectedComponentCount(
-      (shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh).geometry,
+      arrowGlow.geometry,
     )).toBe(1);
     expect(dashedGapCenters).toHaveLength(0);
     expect(arrowTip).toHaveLength(3);
@@ -1097,9 +1132,10 @@ describe("3D edge shaft", () => {
 
     const shaft = createGlowTestShaft();
     updateGlowForCamera(shaft, camera, createTestRenderer());
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
     const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
     const shaftSpread = measureProjectedSpread(glow, camera, 600, 85);
-    const arrowSpread = measureProjectedSpread(glow, camera, 600, 170);
+    const arrowSpread = measureProjectedSpread(arrowGlow, camera, 600, 170);
 
     expect(shaftSpread).toBeGreaterThan(0);
     expect(arrowSpread).toBeGreaterThan(0);
@@ -1118,16 +1154,16 @@ describe("3D edge shaft", () => {
     shaft.setGlowStyle([59, 130, 246], 0.72, spread, true);
     shaft.update(start, end, curve, targetRadius, arrowLength, sourceRadius, edgeGap);
 
-    const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const glow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
     const centers = glow.geometry.getAttribute("ribbonCenter");
-    const target = curve.getPoint(0.8);
+    const target = curve.getPoint(0.9);
     const nearestDistance = Math.min(...Array.from({ length: centers.count }, (_, index) =>
       new THREE.Vector3().fromBufferAttribute(centers, index).distanceTo(target)));
     expect(nearestDistance).toBeLessThan(4);
     shaft.dispose();
   });
 
-  it("keeps the link glow and rear arrow halo depth-tested", () => {
+  it("depth-tests the shaft glow and masks the rear arrow core", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -1137,8 +1173,10 @@ describe("3D edge shaft", () => {
     expect(glow.material.depthTest).toBe(true);
     expect(glow.material.depthWrite).toBe(false);
     const rearGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
-    expect(rearGlow.material.depthTest).toBe(true);
+    expect(rearGlow.material.depthTest).toBe(false);
     expect(rearGlow.material.depthWrite).toBe(false);
+    expect((rearGlow.material as THREE.ShaderMaterial).uniforms.glowMaskCore?.value).toBe(1);
+    expect(rearGlow.renderOrder).toBeGreaterThan(glow.renderOrder);
     expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
     shaft.dispose();
   });
