@@ -681,107 +681,6 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("covers the flat arrow base with a straight flush glow", () => {
-    const shaft = createGlowTestShaft();
-    const baseGlow = shaft.getObjectByName("selected-link-arrow-base-glow") as THREE.Mesh | undefined;
-
-    expect(baseGlow).toBeDefined();
-    if (!baseGlow) {
-      shaft.dispose();
-      return;
-    }
-
-    const geometry = baseGlow.geometry;
-    const positions = geometry.getAttribute("position");
-    const capEnds = geometry.getAttribute("ribbonCapEnd");
-    const baseVertices = Array.from({ length: positions.count }, (_, index) => index)
-      .filter(index => Math.abs(positions.getX(index) - 170) < 1e-6);
-    const baseYZ = new Set(baseVertices.map(index =>
-      `${positions.getY(index).toFixed(6)},${positions.getZ(index).toFixed(6)}`));
-    const indices = geometry.getIndex();
-    let hasSurfaceTriangle = false;
-    let hasStraightBaseCap = false;
-    if (indices) {
-      for (let index = 0; index < indices.count; index += 3) {
-        const triangleIndices = [indices.getX(index), indices.getX(index + 1), indices.getX(index + 2)];
-        const a = new THREE.Vector3().fromBufferAttribute(positions, triangleIndices[0]);
-        const b = new THREE.Vector3().fromBufferAttribute(positions, triangleIndices[1]);
-        const c = new THREE.Vector3().fromBufferAttribute(positions, triangleIndices[2]);
-        if (b.sub(a).cross(c.sub(a)).lengthSq() > 1e-10) {
-          hasSurfaceTriangle = true;
-        }
-        const baseY = triangleIndices
-          .filter(vertexIndex => Math.abs(positions.getX(vertexIndex) - 170) < 1e-6)
-          .map(vertexIndex => positions.getY(vertexIndex));
-        const hasForwardVertex = triangleIndices.some(vertexIndex => positions.getX(vertexIndex) > 170 + 1e-6);
-        if (hasForwardVertex && Math.min(...baseY) < 0 && Math.max(...baseY) > 0) {
-          hasStraightBaseCap = true;
-        }
-      }
-    }
-    const material = baseGlow.material as THREE.ShaderMaterial;
-
-    expect(Math.min(...Array.from({ length: positions.count }, (_, index) => positions.getX(index))))
-      .toBeCloseTo(170);
-    expect(Math.max(...Array.from({ length: positions.count }, (_, index) => positions.getX(index))))
-      .toBeGreaterThan(170);
-    expect(baseYZ.size).toBeGreaterThanOrEqual(2);
-    expect(hasSurfaceTriangle).toBe(true);
-    expect(hasStraightBaseCap).toBe(true);
-    expect(capEnds ? Array.from(capEnds.array) : []).not.toContain(-1);
-    expect(material.depthTest).toBe(true);
-    expect(material.uniforms.glowMaskCore?.value).toBe(1);
-    shaft.dispose();
-  });
-
-  it("keeps the arrow base glow camera-facing from side and end-on views", () => {
-    const shaft = createGlowTestShaft();
-    const renderer = createTestRenderer();
-    const cameras = [
-      new THREE.OrthographicCamera(-400, 400, 300, -300, 0.1, 10_000),
-      new THREE.OrthographicCamera(-400, 400, 300, -300, 0.1, 10_000),
-    ];
-    cameras[0].position.set(100, 0, 1000);
-    cameras[1].position.set(1000, 0, 20);
-    for (const camera of cameras) {
-      camera.lookAt(100, 0, 0);
-      camera.updateProjectionMatrix();
-      camera.updateMatrixWorld(true);
-      updateGlowForCamera(shaft, camera, renderer);
-
-      const baseGlow = shaft.getObjectByName("selected-link-arrow-base-glow") as THREE.Mesh | undefined;
-      expect(baseGlow).toBeDefined();
-      if (!baseGlow) continue;
-
-      const geometry = baseGlow.geometry;
-      const positions = geometry.getAttribute("position");
-      const indices = geometry.getIndex();
-      expect(indices).toBeDefined();
-      if (!indices) continue;
-      const viewDirection = camera.getWorldDirection(new THREE.Vector3()).normalize();
-      const a = new THREE.Vector3().fromBufferAttribute(positions, indices.getX(0));
-      const b = new THREE.Vector3().fromBufferAttribute(positions, indices.getX(1));
-      const c = new THREE.Vector3().fromBufferAttribute(positions, indices.getX(2));
-      const normal = b.sub(a).cross(c.sub(a)).normalize();
-
-      expect(Math.abs(normal.dot(viewDirection))).toBeCloseTo(1, 4);
-    }
-    shaft.dispose();
-  });
-
-  it("removes the arrow base glow when glow or arrow rendering is inactive", () => {
-    const shaft = createGlowTestShaft();
-
-    expect(shaft.getObjectByName("selected-link-arrow-base-glow")).toBeDefined();
-    shaft.setGlowStyle([59, 130, 246], 0, glowSpread, true);
-    expect(shaft.getObjectByName("selected-link-arrow-base-glow")).toBeUndefined();
-
-    shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
-    shaft.update(start, end, null, 10, 0);
-    expect(shaft.getObjectByName("selected-link-arrow-base-glow")).toBeUndefined();
-    shaft.dispose();
-  });
-
   it("shows rear-side arrow glow without painting over the arrow core", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
@@ -1240,7 +1139,7 @@ describe("3D edge shaft", () => {
       .filter(index => capEnds.getX(index) === 1
         && Math.abs(capFractions.getX(index)) < 1e-6);
 
-    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(3);
+    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
     expect(shaft.getObjectByName("selected-link-arrow-glow")).toBeUndefined();
     expect(connectedComponentCount(glow.geometry)).toBe(1);
     expect(shaftRadii.length).toBeGreaterThan(0);
@@ -1305,7 +1204,7 @@ describe("3D edge shaft", () => {
         && Math.abs(capFractions.getX(index)) < 1e-6
         && arrowCenters.getX(index) > 180);
 
-    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(3);
+    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
     expect(connectedComponentCount(glow.geometry)).toBe(2);
     expect(connectedComponentCount(
       arrowGlow.geometry,
@@ -1381,7 +1280,7 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("depth-tests link halos and the base patch while masking the arrow core", () => {
+  it("depth-tests both link glows and masks the rear arrow core", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -1391,16 +1290,11 @@ describe("3D edge shaft", () => {
     expect(glow.material.depthTest).toBe(true);
     expect(glow.material.depthWrite).toBe(false);
     const rearGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
-    const baseGlow = shaft.getObjectByName("selected-link-arrow-base-glow") as THREE.Mesh;
     expect(rearGlow.material.depthTest).toBe(true);
     expect(rearGlow.material.depthWrite).toBe(false);
     expect((rearGlow.material as THREE.ShaderMaterial).uniforms.glowMaskCore?.value).toBe(1);
     expect(rearGlow.renderOrder).toBeGreaterThan(glow.renderOrder);
-    expect(baseGlow.material.depthTest).toBe(true);
-    expect(baseGlow.material.depthWrite).toBe(false);
-    expect((baseGlow.material as THREE.ShaderMaterial).uniforms.glowMaskCore?.value).toBe(1);
-    expect(baseGlow.renderOrder).toBeGreaterThan(rearGlow.renderOrder);
-    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(3);
+    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
     shaft.dispose();
   });
 
@@ -1501,7 +1395,7 @@ describe("3D edge shaft", () => {
     expect(material.depthWrite).toBe(false);
     expect(material.uniforms.glowOpacity?.value).toBeCloseTo(0.72);
     expect(material.uniforms.glowColor?.value.getHexString()).toBe("3b82f6");
-    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(3);
+    expect(shaft.children.filter(child => child.name.startsWith("selected-link-"))).toHaveLength(2);
     expect(shaft.getObjectByName("selected-link-arrow-glow")).toBeUndefined();
     expect(shaft.material.depthTest).toBe(true);
     const nodeMaterial = createGlowMaterial();
