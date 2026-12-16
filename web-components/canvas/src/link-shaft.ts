@@ -402,9 +402,7 @@ export class LinkShaft extends THREE.Group {
       points,
       innerRadii: points.map((_, index) =>
         this.glowArrowRadius * (1 - index / (sampleCount - 1))),
-      capStart: true,
       capEnd: true,
-      extendStartCap: true,
       extendEndCap: true,
     };
   }

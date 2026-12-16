@@ -555,7 +555,7 @@ describe("3D edge shaft", () => {
 
     expect(shaftBounds.min.x).toBeCloseTo(3);
     expect(shaftBounds.max.x).toBeCloseTo(166);
-    expect(arrowBounds.min.x).toBeCloseTo(155);
+    expect(arrowBounds.min.x).toBeCloseTo(166);
     expect(arrowBounds.max.x).toBeCloseTo(192);
     expect(connectedComponentCount(shaftGlow.geometry)).toBe(1);
     expect(connectedComponentCount(arrowGlow.geometry)).toBe(1);
@@ -622,6 +622,24 @@ describe("3D edge shaft", () => {
     expect(positions.getX(tipApex[0])).toBeCloseTo(196);
     expect(flatTipVertices).toHaveLength(0);
     expect(connectedComponentCount(geometry)).toBe(1);
+    shaft.dispose();
+  });
+
+  it("does not extend the arrow halo behind its base", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
+    shaft.update(start, end, null, 10, 20);
+
+    const geometry = (shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh).geometry;
+    const positions = geometry.getAttribute("position");
+    const centers = geometry.getAttribute("ribbonCenter");
+    const capEnds = geometry.getAttribute("ribbonCapEnd");
+    const minimumX = Math.min(...Array.from({ length: positions.count }, (_, index) => positions.getX(index)));
+    const minimumCenterX = Math.min(...Array.from({ length: centers.count }, (_, index) => centers.getX(index)));
+
+    expect(minimumX).toBeGreaterThanOrEqual(170 - 1e-4);
+    expect(minimumCenterX).toBeCloseTo(170);
+    expect(Array.from(capEnds.array)).toContain(1);
     shaft.dispose();
   });
 
@@ -760,7 +778,7 @@ describe("3D edge shaft", () => {
     expect(connectedComponentCount(linkGlow.geometry)).toBe(2);
     expect(connectedComponentCount(rearGlow.geometry)).toBe(1);
     expect(Math.min(...Array.from({ length: centers.count }, (_, index) => centers.getX(index))))
-      .toBeGreaterThanOrEqual(155 - 1e-4);
+      .toBeGreaterThanOrEqual(166 - 1e-4);
     expect(Math.max(...Array.from({ length: centers.count }, (_, index) => centers.getX(index))))
       .toBeLessThanOrEqual(192 + 1e-4);
     shaft.dispose();
@@ -1242,7 +1260,7 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("extends the rear arrow halo behind the arrow base", () => {
+  it("does not add a rounded cap behind the arrow base", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
     shaft.update(start, end, null, 10, 20, 6, 4);
@@ -1250,7 +1268,7 @@ describe("3D edge shaft", () => {
     const rearGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
     const capEnds = rearGlow.geometry.getAttribute("ribbonCapEnd");
 
-    expect(Array.from(capEnds.array)).toContain(-1);
+    expect(Array.from(capEnds.array)).not.toContain(-1);
     shaft.dispose();
   });
 
