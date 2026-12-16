@@ -82,15 +82,18 @@ export function createLinkGlowMaterial(options: { depthTest?: boolean; maskCore?
     },
     vertexShader: `
       attribute float glowCoreRatio;
+      attribute vec3 ribbonTangent;
       varying float vGlowCoreRatio;
       varying vec3 vGlowSurfaceNormal;
       varying vec3 vGlowViewPosition;
+      varying vec3 vGlowTangent;
 
       void main() {
         vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
         vGlowCoreRatio = glowCoreRatio;
         vGlowSurfaceNormal = normalize(normalMatrix * normal);
         vGlowViewPosition = -viewPosition.xyz;
+        vGlowTangent = normalize(mat3(modelViewMatrix) * ribbonTangent);
         gl_Position = projectionMatrix * viewPosition;
       }
     `,
@@ -101,10 +104,13 @@ export function createLinkGlowMaterial(options: { depthTest?: boolean; maskCore?
       varying float vGlowCoreRatio;
       varying vec3 vGlowSurfaceNormal;
       varying vec3 vGlowViewPosition;
+      varying vec3 vGlowTangent;
 
       void main() {
         float coreRatio = clamp(vGlowCoreRatio, 0.0, 1.0);
         float facing = abs(dot(normalize(vGlowSurfaceNormal), normalize(vGlowViewPosition)));
+        float axialFacing = abs(dot(normalize(vGlowTangent), normalize(vGlowViewPosition)));
+        float axialVisibility = smoothstep(0.0, 0.25, axialFacing);
         float bodyFacingThreshold = sqrt(max(1.0 - coreRatio * coreRatio, 0.0));
         float surfaceRadiusRatio = sqrt(max(1.0 - facing * facing, 0.0));
         float glowT = clamp(
@@ -113,6 +119,7 @@ export function createLinkGlowMaterial(options: { depthTest?: boolean; maskCore?
           1.0
         );
         float radialFalloff = pow(1.0 - glowT, 2.0);
+        radialFalloff = mix(radialFalloff, 1.0, axialVisibility);
         if (glowMaskCore > 0.5 && facing > bodyFacingThreshold) discard;
         gl_FragColor = vec4(glowColor, glowOpacity * radialFalloff);
         #include <tonemapping_fragment>

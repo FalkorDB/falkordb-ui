@@ -149,6 +149,18 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
+  it("keeps radial link glow visible when viewed along its tangent", () => {
+    const shaft = createGlowTestShaft();
+    const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    const material = glow.material as THREE.ShaderMaterial;
+
+    expect(material.vertexShader).toContain("attribute vec3 ribbonTangent;");
+    expect(material.vertexShader).toContain("vGlowTangent");
+    expect(material.fragmentShader).toContain("axialVisibility");
+    expect(material.fragmentShader).toContain("mix(radialFalloff, 1.0, axialVisibility)");
+    shaft.dispose();
+  });
+
   it("wraps curved and dashed link glow around each radial cross-section", () => {
     const curve = new THREE.QuadraticBezierCurve3(
       start,
