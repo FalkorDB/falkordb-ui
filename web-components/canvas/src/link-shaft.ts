@@ -73,6 +73,8 @@ export class LinkShaft extends THREE.Group {
 
   private readonly facingSide = new THREE.Vector3();
 
+  private readonly screenTangent = new THREE.Vector3();
+
   private readonly offsetWorld = new THREE.Vector3();
 
   private readonly offsetLocal = new THREE.Vector3();
@@ -94,6 +96,8 @@ export class LinkShaft extends THREE.Group {
   private glowMesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null;
 
   private arrowRearGlowMesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null;
+
+  private arrowBaseGlowMesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null;
 
   private glowColor: [number, number, number] = [59, 130, 246];
 
@@ -142,6 +146,7 @@ export class LinkShaft extends THREE.Group {
     this.shaft.renderOrder = shaftOrder;
     if (this.glowMesh) this.glowMesh.renderOrder = glowOrder;
     if (this.arrowRearGlowMesh) this.arrowRearGlowMesh.renderOrder = glowOrder + 0.5;
+    if (this.arrowBaseGlowMesh) this.arrowBaseGlowMesh.renderOrder = glowOrder + 0.75;
     this.label.renderOrder = labelOrder;
   }
 
@@ -161,6 +166,7 @@ export class LinkShaft extends THREE.Group {
       this.add(this.shaft);
       if (this.glowMesh) this.add(this.glowMesh);
       if (this.arrowRearGlowMesh) this.add(this.arrowRearGlowMesh);
+      if (this.arrowBaseGlowMesh) this.add(this.arrowBaseGlowMesh);
       this.add(this.label);
       this.points = new Float64Array(0);
       this.updateGlowGeometry();
@@ -313,6 +319,17 @@ export class LinkShaft extends THREE.Group {
     }
   }
 
+  private ensureArrowBaseGlowMesh() {
+    if (!this.arrowBaseGlowMesh) {
+      this.arrowBaseGlowMesh = this.createGlowMesh(
+        "selected-link-arrow-base-glow",
+        { depthTest: true, maskCore: true },
+      );
+      this.arrowBaseGlowMesh.renderOrder = (this.arrowRearGlowMesh?.renderOrder ?? -0.5) + 0.25;
+      this.add(this.arrowBaseGlowMesh);
+    }
+  }
+
   private createGlowMesh(
     name: string,
     options: { depthTest?: boolean; maskCore?: boolean } = {},
@@ -329,7 +346,7 @@ export class LinkShaft extends THREE.Group {
   }
 
   private clearGlowMeshes() {
-    for (const mesh of [this.glowMesh, this.arrowRearGlowMesh]) {
+    for (const mesh of [this.glowMesh, this.arrowRearGlowMesh, this.arrowBaseGlowMesh]) {
       if (!mesh) continue;
       mesh.removeFromParent();
       mesh.geometry.dispose();
@@ -337,14 +354,18 @@ export class LinkShaft extends THREE.Group {
     }
     this.glowMesh = null;
     this.arrowRearGlowMesh = null;
+    this.arrowBaseGlowMesh = null;
   }
 
   private clearArrowRearGlowMesh() {
-    if (!this.arrowRearGlowMesh) return;
-    this.arrowRearGlowMesh.removeFromParent();
-    this.arrowRearGlowMesh.geometry.dispose();
-    this.arrowRearGlowMesh.material.dispose();
+    for (const mesh of [this.arrowRearGlowMesh, this.arrowBaseGlowMesh]) {
+      if (!mesh) continue;
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
     this.arrowRearGlowMesh = null;
+    this.arrowBaseGlowMesh = null;
   }
 
   private updateGlowMaterial(material: THREE.ShaderMaterial) {
@@ -374,9 +395,13 @@ export class LinkShaft extends THREE.Group {
     this.glowMesh.visible = shaftVisible;
     if (arrowVisible) {
       this.ensureArrowRearGlowMesh();
+      this.ensureArrowBaseGlowMesh();
       this.arrowRearGlowMesh!.visible = true;
+      this.arrowBaseGlowMesh!.visible = true;
       this.updateGlowMaterial(this.arrowRearGlowMesh!.material);
+      this.updateGlowMaterial(this.arrowBaseGlowMesh!.material);
       this.replaceGlowGeometry(this.arrowRearGlowMesh!, this.createArrowRearGlowGeometry());
+      this.replaceGlowGeometry(this.arrowBaseGlowMesh!, this.createArrowBaseGlowGeometry());
     } else {
       this.clearArrowRearGlowMesh();
     }
@@ -410,6 +435,94 @@ export class LinkShaft extends THREE.Group {
   private createArrowRearGlowGeometry() {
     const arrowPath = this.createArrowGlowPath();
     return this.createRibbonGeometry(arrowPath ? [arrowPath] : []);
+  }
+
+  private createArrowBaseGlowGeometry() {
+    const vertexCount = 12;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(vertexCount * 3), 3));
+    geometry.setAttribute("glowFalloff", new THREE.Float32BufferAttribute(new Float32Array(vertexCount), 1));
+    geometry.setAttribute("glowCoreRatio", new THREE.Float32BufferAttribute(new Float32Array(vertexCount), 1));
+    geometry.setIndex([
+      0, 4, 1, 1, 4, 5,
+      2, 6, 3, 3, 6, 7,
+      0, 4, 2, 2, 4, 6,
+      4, 8, 6, 6, 8, 10,
+      4, 8, 5, 5, 8, 9,
+      6, 10, 7, 7, 10, 11,
+    ]);
+    this.updateArrowBaseGlowPositions(geometry, null);
+    return geometry;
+  }
+
+  private updateArrowBaseGlowPositions(geometry: THREE.BufferGeometry, camera: THREE.Camera | null) {
+    if (!this.lastPath) return;
+    const positions = geometry.getAttribute("position");
+    const falloffs = geometry.getAttribute("glowFalloff");
+    const coreRatios = geometry.getAttribute("glowCoreRatio");
+    if (!positions || !falloffs || !coreRatios) return;
+
+    this.updateWorldMatrix(true, false);
+    this.inverseWorldMatrix.copy(this.matrixWorld).invert();
+    this.centerWorld.copy(this.lastPath.getPoint(this.glowShaftEnd)).applyMatrix4(this.matrixWorld);
+    this.tangentWorld.copy(this.lastPath.getTangent(this.glowShaftEnd)).transformDirection(this.matrixWorld);
+
+    if (camera) {
+      camera.getWorldPosition(this.cameraPosition);
+      camera.getWorldDirection(this.cameraDirection);
+      this.viewDirection.copy(camera instanceof THREE.PerspectiveCamera
+        ? this.cameraPosition.sub(this.centerWorld)
+        : this.cameraDirection.negate());
+      this.cameraUp.set(0, 1, 0).transformDirection(camera.matrixWorld);
+    } else {
+      this.viewDirection.set(0, 0, 1);
+      this.cameraUp.set(0, 1, 0);
+    }
+    if (this.viewDirection.lengthSq() < 1e-10) this.viewDirection.set(0, 0, 1);
+    this.viewDirection.normalize();
+    this.screenTangent.copy(this.tangentWorld)
+      .addScaledVector(this.viewDirection, -this.tangentWorld.dot(this.viewDirection));
+    if (this.screenTangent.lengthSq() < 1e-10) {
+      this.screenTangent.copy(this.cameraUp)
+        .addScaledVector(this.viewDirection, -this.cameraUp.dot(this.viewDirection));
+    }
+    if (this.screenTangent.lengthSq() < 1e-10) {
+      this.screenTangent.set(1, 0, 0)
+        .addScaledVector(this.viewDirection, -this.viewDirection.x);
+    }
+    this.screenTangent.normalize();
+    this.facingSide.crossVectors(this.screenTangent, this.viewDirection).normalize();
+
+    const arrowLength = Math.max(this.lastArrowLength, 1e-10);
+    const arrowPathLength = new TrimmedCurve(this.lastPath, this.glowShaftEnd, this.glowArrowEnd).getLength();
+    const patchLength = Math.min(this.glowSpread, arrowPathLength * 0.2);
+    for (let section = 0; section < 3; section++) {
+      const progress = patchLength / arrowLength * section / 2;
+      this.offsetWorld.copy(this.centerWorld).addScaledVector(this.screenTangent, patchLength * section / 2);
+      const innerRadius = this.glowArrowRadius * (1 - progress);
+      const coreRatio = innerRadius / (innerRadius + this.glowSpread);
+      const innerFalloff = coreRatio + (1 - coreRatio) * 0.2;
+      for (let sideIndex = 0; sideIndex < 2; sideIndex++) {
+        const side = sideIndex === 0 ? -1 : 1;
+        const innerVertex = section * 4 + sideIndex * 2;
+        for (let edge = 0; edge < 2; edge++) {
+          const index = innerVertex + edge;
+          const falloff = edge === 0 ? innerFalloff : 1;
+          this.offsetLocal.copy(this.offsetWorld)
+            .addScaledVector(this.facingSide, side * (innerRadius + this.glowSpread * falloff))
+            .applyMatrix4(this.inverseWorldMatrix);
+          positions.setXYZ(index, this.offsetLocal.x, this.offsetLocal.y, this.offsetLocal.z);
+          falloffs.setX(index, falloff);
+          coreRatios.setX(index, coreRatio);
+        }
+      }
+    }
+
+    positions.needsUpdate = true;
+    falloffs.needsUpdate = true;
+    coreRatios.needsUpdate = true;
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
   }
 
   private createSolidGlowGeometry() {
@@ -700,6 +813,9 @@ export class LinkShaft extends THREE.Group {
     this.updateRibbonPositions(this.glowMesh.geometry, camera, viewportHeight);
     if (this.arrowRearGlowMesh) {
       this.updateRibbonPositions(this.arrowRearGlowMesh.geometry, camera, viewportHeight);
+    }
+    if (this.arrowBaseGlowMesh) {
+      this.updateArrowBaseGlowPositions(this.arrowBaseGlowMesh.geometry, camera);
     }
     this.lastCameraMatrix.copy(camera.matrixWorld);
     this.lastProjectionMatrix.copy(camera.projectionMatrix);
