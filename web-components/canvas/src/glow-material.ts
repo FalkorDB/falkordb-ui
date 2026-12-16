@@ -81,39 +81,33 @@ export function createLinkGlowMaterial(options: { depthTest?: boolean; maskCore?
       glowMaskCore: { value: options.maskCore ? 1 : 0 },
     },
     vertexShader: `
+      attribute float glowFalloff;
       attribute float glowCoreRatio;
+      varying float vGlowFalloff;
       varying float vGlowCoreRatio;
-      varying vec3 vGlowSurfaceNormal;
-      varying vec3 vGlowViewPosition;
 
       void main() {
-        vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+        vGlowFalloff = glowFalloff;
         vGlowCoreRatio = glowCoreRatio;
-        vGlowSurfaceNormal = normalize(normalMatrix * normal);
-        vGlowViewPosition = -viewPosition.xyz;
-        gl_Position = projectionMatrix * viewPosition;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: `
       uniform vec3 glowColor;
       uniform float glowOpacity;
       uniform float glowMaskCore;
+      varying float vGlowFalloff;
       varying float vGlowCoreRatio;
-      varying vec3 vGlowSurfaceNormal;
-      varying vec3 vGlowViewPosition;
 
       void main() {
+        if (glowMaskCore > 0.5 && vGlowFalloff < vGlowCoreRatio) discard;
         float coreRatio = clamp(vGlowCoreRatio, 0.0, 1.0);
-        float facing = abs(dot(normalize(vGlowSurfaceNormal), normalize(vGlowViewPosition)));
-        float bodyFacingThreshold = sqrt(max(1.0 - coreRatio * coreRatio, 0.0));
-        float surfaceRadiusRatio = sqrt(max(1.0 - facing * facing, 0.0));
-        float glowT = clamp(
-          (surfaceRadiusRatio - coreRatio) / max(1.0 - coreRatio, 0.00001),
+        float radialProgress = clamp(
+          (vGlowFalloff - coreRatio) / max(1.0 - coreRatio, 0.00001),
           0.0,
           1.0
         );
-        float radialFalloff = pow(1.0 - glowT, 2.0);
-        if (glowMaskCore > 0.5 && facing > bodyFacingThreshold) discard;
+        float radialFalloff = pow(1.0 - radialProgress, 2.0);
         gl_FragColor = vec4(glowColor, glowOpacity * radialFalloff);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
