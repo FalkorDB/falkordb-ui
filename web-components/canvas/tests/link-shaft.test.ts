@@ -149,15 +149,20 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
-  it("keeps radial link glow visible when viewed along its tangent", () => {
+  it("extends the arrow glow behind its base with a full-width rear cap", () => {
     const shaft = createGlowTestShaft();
-    const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
-    const material = glow.material as THREE.ShaderMaterial;
+    const arrowGlow = shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh;
+    const positions = arrowGlow.geometry.getAttribute("position");
+    const capEnds = arrowGlow.geometry.getAttribute("ribbonCapEnd");
+    const capFractions = arrowGlow.geometry.getAttribute("ribbonCapFraction");
+    const capRadialFactors = arrowGlow.geometry.getAttribute("ribbonCapRadialFactor");
+    const rearCapRing = Array.from({ length: positions.count }, (_, index) => index)
+      .filter(index => capEnds.getX(index) === -1
+        && Math.abs(capFractions.getX(index)) < 1e-6
+        && Math.abs(capRadialFactors.getX(index) - 1) < 1e-6);
 
-    expect(material.vertexShader).toContain("attribute vec3 ribbonTangent;");
-    expect(material.vertexShader).toContain("vGlowTangent");
-    expect(material.fragmentShader).toContain("axialVisibility");
-    expect(material.fragmentShader).toContain("mix(radialFalloff, 1.0, axialVisibility)");
+    expect(rearCapRing).toHaveLength(24);
+    expect(rearCapRing.every(index => positions.getX(index) === 159)).toBe(true);
     shaft.dispose();
   });
 
@@ -202,6 +207,8 @@ describe("3D edge shaft", () => {
     const positions = mesh.geometry.getAttribute("position");
     const centers = mesh.geometry.getAttribute("ribbonCenter");
     const sides = mesh.geometry.getAttribute("ribbonSide");
+    const capEnds = mesh.geometry.getAttribute("ribbonCapEnd");
+    const capFractions = mesh.geometry.getAttribute("ribbonCapFraction");
     const innerRadii = mesh.geometry.getAttribute("ribbonInnerRadius");
     let centerIndex = -1;
     let nearestDistance = Infinity;
@@ -225,6 +232,8 @@ describe("3D edge shaft", () => {
     for (let index = 0; index < positions.count; index++) {
       if (
         sides.getX(index) !== 1
+        || capEnds.getX(index) !== capEnds.getX(centerIndex)
+        || Math.abs(capFractions.getX(index) - capFractions.getX(centerIndex)) >= 1e-8
         || new THREE.Vector3().fromBufferAttribute(centers, index).distanceToSquared(centerPathPoint) >= 1e-8
       ) continue;
       const position = new THREE.Vector3()
@@ -253,6 +262,8 @@ describe("3D edge shaft", () => {
     const positions = mesh.geometry.getAttribute("position");
     const centers = mesh.geometry.getAttribute("ribbonCenter");
     const sides = mesh.geometry.getAttribute("ribbonSide");
+    const capEnds = mesh.geometry.getAttribute("ribbonCapEnd");
+    const capFractions = mesh.geometry.getAttribute("ribbonCapFraction");
     const radii = mesh.geometry.getAttribute("ribbonRadius");
     const innerRadii = mesh.geometry.getAttribute("ribbonInnerRadius");
     let centerIndex = -1;
@@ -276,6 +287,8 @@ describe("3D edge shaft", () => {
     for (let index = 0; index < positions.count; index++) {
       if (
         sides.getX(index) !== 1
+        || capEnds.getX(index) !== capEnds.getX(centerIndex)
+        || Math.abs(capFractions.getX(index) - capFractions.getX(centerIndex)) >= 1e-8
         || new THREE.Vector3().fromBufferAttribute(centers, index).distanceToSquared(centerPathPoint) >= 1e-8
       ) continue;
       spreadWorldUnits = Math.max(

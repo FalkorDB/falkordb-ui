@@ -6,7 +6,7 @@ import {
 } from "./canvas-utils.js";
 import { getThreeDGlowSpreadWorldUnits, getThreeDPixelsPerWorldUnit } from "./three-d-glow-utils.js";
 
-const ARROW_GLOW_TIP_EXTENSION_RATIO = 1;
+const ARROW_GLOW_EXTENSION_RATIO = 1;
 const GLOW_RADIAL_SEGMENTS = 24;
 const GLOW_CAP_SEGMENTS = 8;
 const GLOW_CAP_RADIAL_SEGMENTS = 4;
@@ -35,6 +35,7 @@ type RibbonPath = {
   capEnd?: boolean;
   extendStartCap?: boolean;
   extendEndCap?: boolean;
+  flatStartExtensionRatio?: number;
   flatEndExtensionRatio?: number;
 };
 
@@ -398,7 +399,8 @@ export class LinkShaft extends THREE.Group {
       capEnd: true,
       extendStartCap: true,
       extendEndCap: true,
-      flatEndExtensionRatio: ARROW_GLOW_TIP_EXTENSION_RATIO,
+      flatStartExtensionRatio: ARROW_GLOW_EXTENSION_RATIO,
+      flatEndExtensionRatio: ARROW_GLOW_EXTENSION_RATIO,
     };
   }
 
@@ -569,6 +571,7 @@ export class LinkShaft extends THREE.Group {
             tip: path.points[0],
             radius: requestedStartCap,
             extends: path.extendStartCap ?? false,
+            flatExtensionRatio: path.flatStartExtensionRatio ?? 0,
           }
           : null,
         endCap: path.capEnd && endCapLength > 1e-10
@@ -745,12 +748,17 @@ export class LinkShaft extends THREE.Group {
         if (previousRing) connectRings(previousRing, pathRings[endpointIndex]);
       };
 
-      const addFlatEndExtension = (endpointIndex: number, tangent: THREE.Vector3, ratio: number) => {
+      const addFlatCapExtension = (
+        endpointIndex: number,
+        tangent: THREE.Vector3,
+        ratio: number,
+        capEnd: -1 | 1,
+      ) => {
         const endpoint = path.points[endpointIndex];
         const innerRadius = path.innerRadii[endpointIndex];
         const fraction = 1 - ratio;
         const extensionRing: number[] = [];
-        const axis = tangent.clone();
+        const axis = tangent.clone().multiplyScalar(capEnd);
         for (let side = 0; side < GLOW_RADIAL_SEGMENTS; side++) {
           const angle = side * Math.PI * 2 / GLOW_RADIAL_SEGMENTS;
           const radial = frameNormals[endpointIndex].clone().multiplyScalar(Math.cos(angle))
@@ -758,14 +766,14 @@ export class LinkShaft extends THREE.Group {
             .normalize();
           extensionRing.push(appendVertex(
             endpoint, tangent, radial, radial, 1, innerRadius, 1,
-            capGroupIndex, 1, fraction, 1,
+            capGroupIndex, capEnd, fraction, 1,
           ));
         }
         connectRings(pathRings[endpointIndex], extensionRing);
 
         const diskCenter = appendVertex(
           endpoint, tangent, zero, axis, 0, innerRadius, 0,
-          capGroupIndex, 1, fraction, 0,
+          capGroupIndex, capEnd, fraction, 0,
         );
         let previousRing: number[] = [];
         for (let step = 1; step <= GLOW_CAP_RADIAL_SEGMENTS; step++) {
@@ -778,7 +786,7 @@ export class LinkShaft extends THREE.Group {
               frameNormals[endpointIndex],
               frameBinormals[endpointIndex],
               innerRadius,
-              1,
+              capEnd,
               fraction,
               radialFactor,
             );
@@ -794,11 +802,17 @@ export class LinkShaft extends THREE.Group {
         }
       };
 
-      if (path.startCap) addRoundedCap(path.startCap, 0, pathTangents[0], -1);
+      if (path.startCap) {
+        if (path.startCap.flatExtensionRatio > 0) {
+          addFlatCapExtension(0, pathTangents[0], path.startCap.flatExtensionRatio, -1);
+        } else {
+          addRoundedCap(path.startCap, 0, pathTangents[0], -1);
+        }
+      }
       if (path.endCap) {
         const endpointIndex = path.points.length - 1;
         if (path.endCap.flatExtensionRatio > 0) {
-          addFlatEndExtension(endpointIndex, pathTangents[endpointIndex], path.endCap.flatExtensionRatio);
+          addFlatCapExtension(endpointIndex, pathTangents[endpointIndex], path.endCap.flatExtensionRatio, 1);
         } else {
           addRoundedCap(path.endCap, endpointIndex, pathTangents[endpointIndex], 1);
         }
