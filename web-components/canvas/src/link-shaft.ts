@@ -7,6 +7,9 @@ import {
 import { getThreeDGlowSpreadWorldUnits, getThreeDPixelsPerWorldUnit } from "./three-d-glow-utils.js";
 
 const ARROW_GLOW_TIP_EXTENSION_RATIO = 1;
+const GLOW_RADIAL_SEGMENTS = 24;
+const GLOW_CAP_SEGMENTS = 8;
+const GLOW_CAP_RADIAL_SEGMENTS = 4;
 
 type RibbonCapGroup = {
   totalLength: number;
@@ -54,27 +57,13 @@ export class LinkShaft extends THREE.Group {
 
   private readonly point = new THREE.Vector3();
 
-  private readonly cameraPosition = new THREE.Vector3();
-
-  private readonly cameraDirection = new THREE.Vector3();
-
-  private readonly cameraUp = new THREE.Vector3();
-
   private readonly centerWorld = new THREE.Vector3();
 
   private readonly previousCenterWorld = new THREE.Vector3();
 
-  private readonly segmentMidpointWorld = new THREE.Vector3();
-
   private readonly viewPoint = new THREE.Vector3();
 
-  private readonly tangentWorld = new THREE.Vector3();
-
   private readonly capAxisWorld = new THREE.Vector3();
-
-  private readonly viewDirection = new THREE.Vector3();
-
-  private readonly facingSide = new THREE.Vector3();
 
   private readonly offsetWorld = new THREE.Vector3();
 
@@ -462,6 +451,8 @@ export class LinkShaft extends THREE.Group {
   private createRibbonGeometry(paths: RibbonPath[]) {
     const centers: number[] = [];
     const tangents: number[] = [];
+    const radialDirections: number[] = [];
+    const normals: number[] = [];
     const sides: number[] = [];
     const radii: number[] = [];
     const innerRadii: number[] = [];
@@ -474,6 +465,51 @@ export class LinkShaft extends THREE.Group {
     const indices: number[] = [];
     const capGroups: RibbonCapGroup[] = [];
     let vertexCount = 0;
+    const zero = new THREE.Vector3();
+
+    const appendVertex = (
+      center: THREE.Vector3,
+      tangent: THREE.Vector3,
+      radial: THREE.Vector3,
+      normal: THREE.Vector3,
+      side: number,
+      innerRadius: number,
+      falloff: number,
+      capGroup = -1,
+      capEnd = 0,
+      capFraction = 0,
+      capRadialFactor = 0,
+    ) => {
+      const index = vertexCount++;
+      centers.push(center.x, center.y, center.z);
+      tangents.push(tangent.x, tangent.y, tangent.z);
+      radialDirections.push(radial.x, radial.y, radial.z);
+      normals.push(normal.x, normal.y, normal.z);
+      sides.push(side);
+      radii.push(innerRadius + this.glowSpread * falloff);
+      innerRadii.push(innerRadius);
+      coreRatios.push(0);
+      capGroupsByVertex.push(capGroup);
+      capEnds.push(capEnd);
+      capFractions.push(capFraction);
+      capRadialFactors.push(capRadialFactor);
+      falloffs.push(falloff);
+      return index;
+    };
+
+    const connectRings = (first: number[], second: number[]) => {
+      for (let side = 0; side < GLOW_RADIAL_SEGMENTS; side++) {
+        const nextSide = (side + 1) % GLOW_RADIAL_SEGMENTS;
+        const firstCurrent = first[side];
+        const firstNext = first[nextSide];
+        const secondCurrent = second[side];
+        const secondNext = second[nextSide];
+        indices.push(
+          firstCurrent, secondCurrent, firstNext,
+          firstNext, secondCurrent, secondNext,
+        );
+      }
+    };
 
     const preparedPaths = paths.flatMap(path => {
       if (path.points.length < 2) return [];
@@ -548,9 +584,10 @@ export class LinkShaft extends THREE.Group {
 
     for (const path of preparedPaths) {
       if (path.points.length < 1) continue;
-      const firstVertex = vertexCount;
       const capGroupIndex = path.startCap || path.endCap ? capGroups.length : -1;
       const pathTangents: THREE.Vector3[] = [];
+      const frameNormals: THREE.Vector3[] = [];
+      const frameBinormals: THREE.Vector3[] = [];
       const fallbackTangent = path.points[path.points.length - 1].clone().sub(path.points[0]);
       if (fallbackTangent.lengthSq() < 1e-10) fallbackTangent.set(1, 0, 0);
       fallbackTangent.normalize();
@@ -564,6 +601,24 @@ export class LinkShaft extends THREE.Group {
         if (tangent.lengthSq() < 1e-10) tangent.copy(fallbackTangent);
         tangent.normalize();
         pathTangents.push(tangent.clone());
+
+        const frameNormal = new THREE.Vector3();
+        if (pointIndex === 0) {
+          const reference = Math.abs(tangent.y) < 0.9
+            ? new THREE.Vector3(0, 1, 0)
+            : new THREE.Vector3(1, 0, 0);
+          frameNormal.crossVectors(tangent, reference).normalize();
+        } else {
+          const previousTangent = pathTangents[pointIndex - 1];
+          frameNormal.copy(frameNormals[pointIndex - 1])
+            .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(previousTangent, tangent));
+          frameNormal.addScaledVector(tangent, -frameNormal.dot(tangent)).normalize();
+          if (frameNormal.lengthSq() < 1e-10) {
+            frameNormal.crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
+          }
+        }
+        frameNormals.push(frameNormal);
+        frameBinormals.push(new THREE.Vector3().crossVectors(tangent, frameNormal).normalize());
       }
 
       if (capGroupIndex >= 0) {
@@ -571,8 +626,8 @@ export class LinkShaft extends THREE.Group {
         const endAxis = path.endCap ? pathTangents[pathTangents.length - 1].clone() : null;
         capGroups.push({
           totalLength: path.totalLength,
-          startIndex: path.startCap ? firstVertex : null,
-          endIndex: path.endCap ? firstVertex + (path.points.length - 1) * 3 : null,
+          startIndex: null,
+          endIndex: null,
           startTip: path.startCap?.tip.clone() ?? null,
           startAxis,
           endTip: path.endCap?.tip.clone() ?? null,
@@ -587,6 +642,7 @@ export class LinkShaft extends THREE.Group {
         });
       }
 
+      const pathRings: number[][] = [];
       for (let pointIndex = 0; pointIndex < path.points.length; pointIndex++) {
         const point = path.points[pointIndex];
         const tangent = pathTangents[pointIndex];
@@ -596,108 +652,165 @@ export class LinkShaft extends THREE.Group {
           : pointIndex === path.points.length - 1 && path.endCap
             ? 1
             : 0;
-        for (const [side, falloff] of [[-1, 1], [0, 0], [1, 1]]) {
-          centers.push(point.x, point.y, point.z);
-          tangents.push(tangent.x, tangent.y, tangent.z);
-          sides.push(side);
-          radii.push(innerRadius + this.glowSpread * falloff);
-          innerRadii.push(innerRadius);
-          coreRatios.push(0);
-          capGroupsByVertex.push(capEnd === 0 ? -1 : capGroupIndex);
-          capEnds.push(capEnd);
-          capFractions.push(capEnd === 0 ? 0 : 1);
-          capRadialFactors.push(0);
-          falloffs.push(falloff);
-          vertexCount++;
+        const vertexCapGroup = capEnd === 0 ? -1 : capGroupIndex;
+        appendVertex(
+          point, tangent, zero, zero, 0, innerRadius, 0,
+          vertexCapGroup, capEnd, capEnd === 0 ? 0 : 1, 0,
+        );
+        const ring: number[] = [];
+        for (let side = 0; side < GLOW_RADIAL_SEGMENTS; side++) {
+          const angle = side * Math.PI * 2 / GLOW_RADIAL_SEGMENTS;
+          const radial = frameNormals[pointIndex].clone().multiplyScalar(Math.cos(angle))
+            .addScaledVector(frameBinormals[pointIndex], Math.sin(angle))
+            .normalize();
+          ring.push(appendVertex(
+            point, tangent, radial, radial, 1, innerRadius, 1,
+            vertexCapGroup, capEnd, capEnd === 0 ? 0 : 1, capEnd === 0 ? 0 : 1,
+          ));
         }
+        pathRings.push(ring);
+        if (capEnd === -1 && capGroupIndex >= 0) capGroups[capGroupIndex].startIndex = ring[0];
+        if (capEnd === 1 && capGroupIndex >= 0) capGroups[capGroupIndex].endIndex = ring[0];
       }
 
-      const pathVertexCount = vertexCount - firstVertex;
-      for (let point = 0; point < pathVertexCount / 3 - 1; point++) {
-        for (let side = 0; side < 2; side++) {
-          const previous = firstVertex + point * 3 + side;
-          const next = previous + 3;
-          indices.push(previous, previous + 1, next, previous + 1, next + 1, next);
-        }
+      for (let pointIndex = 0; pointIndex < pathRings.length - 1; pointIndex++) {
+        connectRings(pathRings[pointIndex], pathRings[pointIndex + 1]);
       }
 
-      const addCap = (
+      const addRadialRing = (
+        point: THREE.Vector3,
+        tangent: THREE.Vector3,
+        frameNormal: THREE.Vector3,
+        frameBinormal: THREE.Vector3,
+        innerRadius: number,
+        capEnd: -1 | 1,
+        capFraction: number,
+        capRadialFactor: number,
+      ) => {
+        const axis = tangent.clone().multiplyScalar(capEnd);
+        const ring: number[] = [];
+        for (let side = 0; side < GLOW_RADIAL_SEGMENTS; side++) {
+          const angle = side * Math.PI * 2 / GLOW_RADIAL_SEGMENTS;
+          const radial = frameNormal.clone().multiplyScalar(Math.cos(angle))
+            .addScaledVector(frameBinormal, Math.sin(angle))
+            .normalize();
+          const normal = radial.clone().multiplyScalar(capRadialFactor)
+            .addScaledVector(axis, 1 - capFraction)
+            .normalize();
+          ring.push(appendVertex(
+            point, tangent, radial, normal, 1, innerRadius, 1,
+            capGroupIndex, capEnd, capFraction, capRadialFactor,
+          ));
+        }
+        return ring;
+      };
+
+      const addRoundedCap = (
         cap: { tip: THREE.Vector3; radius: number },
         endpointIndex: number,
         tangent: THREE.Vector3,
         capEnd: -1 | 1,
       ) => {
-        const basePoint = path.points[endpointIndex];
-        const centerVertex = firstVertex + endpointIndex * 3 + 1;
-        const arcVertices = [firstVertex + endpointIndex * 3];
         const capAxis = tangent.clone().multiplyScalar(capEnd < 0 ? -1 : 1).normalize();
-        const actualCapLength = cap.radius;
-        if (actualCapLength < 1e-10) return;
-
-        for (let step = 1; step < 12; step++) {
-          const angle = -Math.PI / 2 + Math.PI * step / 12;
-          const sideOffset = Math.sin(angle);
-          const center = basePoint.clone().addScaledVector(capAxis, actualCapLength * Math.cos(angle));
-          centers.push(center.x, center.y, center.z);
-          tangents.push(tangent.x, tangent.y, tangent.z);
-          sides.push(Math.sign(sideOffset));
-          radii.push(cap.radius * Math.abs(sideOffset));
-          innerRadii.push(path.innerRadii[endpointIndex]);
-          coreRatios.push(0);
-          capGroupsByVertex.push(capGroupIndex);
-          capEnds.push(capEnd);
-          capFractions.push(1 - Math.cos(angle));
-          capRadialFactors.push(Math.abs(sideOffset));
-          falloffs.push(1);
-          arcVertices.push(vertexCount++);
+        const innerRadius = path.innerRadii[endpointIndex];
+        const apex = appendVertex(
+          cap.tip, tangent, zero, capAxis, 1, innerRadius, 1,
+          capGroupIndex, capEnd, 0, 0,
+        );
+        let previousRing: number[] | null = null;
+        for (let step = 1; step < GLOW_CAP_SEGMENTS; step++) {
+          const angle = step * Math.PI / (2 * GLOW_CAP_SEGMENTS);
+          const fraction = 1 - Math.cos(angle);
+          const radialFactor = Math.sin(angle);
+          const ring = addRadialRing(
+            cap.tip,
+            tangent,
+            frameNormals[endpointIndex],
+            frameBinormals[endpointIndex],
+            innerRadius,
+            capEnd,
+            fraction,
+            radialFactor,
+          );
+          if (previousRing) {
+            connectRings(previousRing, ring);
+          } else {
+            for (let side = 0; side < GLOW_RADIAL_SEGMENTS; side++) {
+              const nextSide = (side + 1) % GLOW_RADIAL_SEGMENTS;
+              indices.push(apex, ring[side], ring[nextSide]);
+            }
+          }
+          previousRing = ring;
         }
-        arcVertices.push(firstVertex + endpointIndex * 3 + 2);
-
-        for (let index = 0; index < 12; index++) {
-          indices.push(centerVertex, arcVertices[index], arcVertices[index + 1]);
-        }
+        if (previousRing) connectRings(previousRing, pathRings[endpointIndex]);
       };
 
       const addFlatEndExtension = (endpointIndex: number, tangent: THREE.Vector3, ratio: number) => {
-        const baseVertex = firstVertex + endpointIndex * 3;
-        const extensionVertex = vertexCount;
         const endpoint = path.points[endpointIndex];
-        for (const [side, falloff] of [[-1, 1], [0, 0], [1, 1]]) {
-          centers.push(endpoint.x, endpoint.y, endpoint.z);
-          tangents.push(tangent.x, tangent.y, tangent.z);
-          sides.push(side);
-          radii.push(path.innerRadii[endpointIndex] + this.glowSpread * falloff);
-          innerRadii.push(path.innerRadii[endpointIndex]);
-          coreRatios.push(0);
-          capGroupsByVertex.push(capGroupIndex);
-          capEnds.push(1);
-          capFractions.push(1 - ratio);
-          capRadialFactors.push(falloff);
-          falloffs.push(falloff);
-          vertexCount++;
+        const innerRadius = path.innerRadii[endpointIndex];
+        const fraction = 1 - ratio;
+        const extensionRing: number[] = [];
+        const axis = tangent.clone();
+        for (let side = 0; side < GLOW_RADIAL_SEGMENTS; side++) {
+          const angle = side * Math.PI * 2 / GLOW_RADIAL_SEGMENTS;
+          const radial = frameNormals[endpointIndex].clone().multiplyScalar(Math.cos(angle))
+            .addScaledVector(frameBinormals[endpointIndex], Math.sin(angle))
+            .normalize();
+          extensionRing.push(appendVertex(
+            endpoint, tangent, radial, radial, 1, innerRadius, 1,
+            capGroupIndex, 1, fraction, 1,
+          ));
         }
-        for (let side = 0; side < 2; side++) {
-          const previous = baseVertex + side;
-          const next = extensionVertex + side;
-          indices.push(previous, previous + 1, next, previous + 1, next + 1, next);
+        connectRings(pathRings[endpointIndex], extensionRing);
+
+        const diskCenter = appendVertex(
+          endpoint, tangent, zero, axis, 0, innerRadius, 0,
+          capGroupIndex, 1, fraction, 0,
+        );
+        let previousRing: number[] = [];
+        for (let step = 1; step <= GLOW_CAP_RADIAL_SEGMENTS; step++) {
+          const radialFactor = step / GLOW_CAP_RADIAL_SEGMENTS;
+          const ring = step === GLOW_CAP_RADIAL_SEGMENTS
+            ? extensionRing
+            : addRadialRing(
+              endpoint,
+              tangent,
+              frameNormals[endpointIndex],
+              frameBinormals[endpointIndex],
+              innerRadius,
+              1,
+              fraction,
+              radialFactor,
+            );
+          if (previousRing.length === 0) {
+            for (let side = 0; side < GLOW_RADIAL_SEGMENTS; side++) {
+              const nextSide = (side + 1) % GLOW_RADIAL_SEGMENTS;
+              indices.push(diskCenter, ring[side], ring[nextSide]);
+            }
+          } else {
+            connectRings(previousRing, ring);
+          }
+          previousRing = ring;
         }
       };
 
-      if (path.startCap) addCap(path.startCap, 0, pathTangents[0], -1);
+      if (path.startCap) addRoundedCap(path.startCap, 0, pathTangents[0], -1);
       if (path.endCap) {
         const endpointIndex = path.points.length - 1;
         if (path.endCap.flatExtensionRatio > 0) {
           addFlatEndExtension(endpointIndex, pathTangents[endpointIndex], path.endCap.flatExtensionRatio);
         } else {
-          addCap(path.endCap, endpointIndex, pathTangents[endpointIndex], 1);
+          addRoundedCap(path.endCap, endpointIndex, pathTangents[endpointIndex], 1);
         }
       }
     }
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(vertexCount * 3), 3));
+    geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
     geometry.setAttribute("ribbonCenter", new THREE.Float32BufferAttribute(centers, 3));
     geometry.setAttribute("ribbonTangent", new THREE.Float32BufferAttribute(tangents, 3));
+    geometry.setAttribute("ribbonRadial", new THREE.Float32BufferAttribute(radialDirections, 3));
     geometry.setAttribute("ribbonSide", new THREE.Float32BufferAttribute(sides, 1));
     geometry.setAttribute("ribbonRadius", new THREE.Float32BufferAttribute(radii, 1));
     geometry.setAttribute("ribbonInnerRadius", new THREE.Float32BufferAttribute(innerRadii, 1));
@@ -744,38 +857,23 @@ export class LinkShaft extends THREE.Group {
     this.hasGlowCamera = true;
   }
 
-  private getReferenceProjectedGlowPathLength(camera: THREE.Camera, viewportHeight: number) {
+  private getReferenceGlowPathLength() {
     if (!this.lastPath) return 0;
     const sampleCount = this.lastCurved ? 31 : 17;
-    let length = 0;
-    let previousX = 0;
-    let previousY = 0;
-    let previousValid = false;
+    let pathLength = 0;
+    let hasPreviousPoint = false;
     for (let index = 0; index < sampleCount; index++) {
       const progress = index / (sampleCount - 1);
       this.centerWorld.copy(
         this.lastPath.getPoint(this.glowStart + progress * (this.glowArrowEnd - this.glowStart)),
       ).applyMatrix4(this.matrixWorld);
-      this.point.copy(this.centerWorld).project(camera);
-      const pixelX = this.point.x * this.rendererSize.x / 2;
-      const pixelY = this.point.y * viewportHeight / 2;
-      const valid = Number.isFinite(pixelX) && Number.isFinite(pixelY);
-      if (valid && previousValid) {
-        this.segmentMidpointWorld.copy(this.previousCenterWorld).add(this.centerWorld).multiplyScalar(0.5);
-        const pixelsPerWorldUnit = getThreeDPixelsPerWorldUnit(
-          camera, this.segmentMidpointWorld, viewportHeight, this.viewPoint,
-        );
-        if (Number.isFinite(pixelsPerWorldUnit) && pixelsPerWorldUnit > 0) {
-          length += Math.hypot(pixelX - previousX, pixelY - previousY)
-            * THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / pixelsPerWorldUnit;
-        }
+      if (hasPreviousPoint) {
+        pathLength += this.previousCenterWorld.distanceTo(this.centerWorld);
       }
-      previousX = pixelX;
-      previousY = pixelY;
-      previousValid = valid;
       this.previousCenterWorld.copy(this.centerWorld);
+      hasPreviousPoint = true;
     }
-    return length;
+    return pathLength * THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT;
   }
 
   private getCappedGlowSpread(
@@ -800,7 +898,7 @@ export class LinkShaft extends THREE.Group {
   ) {
     const positions = geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
     const centers = geometry.getAttribute("ribbonCenter") as THREE.BufferAttribute | undefined;
-    const tangents = geometry.getAttribute("ribbonTangent") as THREE.BufferAttribute | undefined;
+    const radialDirections = geometry.getAttribute("ribbonRadial") as THREE.BufferAttribute | undefined;
     const sides = geometry.getAttribute("ribbonSide") as THREE.BufferAttribute | undefined;
     const radii = geometry.getAttribute("ribbonRadius") as THREE.BufferAttribute | undefined;
     const innerRadii = geometry.getAttribute("ribbonInnerRadius") as THREE.BufferAttribute | undefined;
@@ -811,24 +909,15 @@ export class LinkShaft extends THREE.Group {
     const capFractions = geometry.getAttribute("ribbonCapFraction") as THREE.BufferAttribute | undefined;
     const capRadialFactors = geometry.getAttribute("ribbonCapRadialFactor") as THREE.BufferAttribute | undefined;
     if (
-      !positions || !centers || !tangents || !sides || !radii || !innerRadii || !coreRatios
+      !positions || !centers || !radialDirections || !sides || !radii || !innerRadii || !coreRatios
       || !falloffs || !capGroupsByVertex || !capEnds || !capFractions || !capRadialFactors
     ) return;
 
-    this.cameraUp.set(0, 1, 0);
-    if (camera) {
-      camera.getWorldPosition(this.cameraPosition);
-      camera.getWorldDirection(this.cameraDirection);
-      this.cameraUp.transformDirection(camera.matrixWorld);
-      this.inverseWorldMatrix.copy(this.matrixWorld).invert();
-    } else {
-      this.cameraPosition.set(0, 0, 1);
-      this.cameraDirection.set(0, 0, -1);
-    }
+    if (camera) this.inverseWorldMatrix.copy(this.matrixWorld).invert();
 
     const maximumSpreadPixels = camera
       ? Math.min(
-        this.getReferenceProjectedGlowPathLength(camera, viewportHeight) * 0.1,
+        this.getReferenceGlowPathLength() * 0.1,
         this.glowSpread * THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT * SELECTED_GLOW_MAX_RESPONSE,
       )
       : Number.POSITIVE_INFINITY;
@@ -866,6 +955,8 @@ export class LinkShaft extends THREE.Group {
       const capEnd = capEnds.getX(index);
       const capGroup = capGroupIndex >= 0 ? capGroups?.[capGroupIndex] : undefined;
       let capRadius = 0;
+      this.centerWorld.fromBufferAttribute(centers, index);
+      if (camera) this.centerWorld.applyMatrix4(this.matrixWorld);
       if (capGroup && capEnd !== 0) {
         const capTip = capEnd < 0 ? capGroup.startTip : capGroup.endTip;
         const capAxis = capEnd < 0 ? capGroup.startAxis : capGroup.endAxis;
@@ -883,47 +974,25 @@ export class LinkShaft extends THREE.Group {
           this.capAxisWorld,
           capRadius * capGroup.scale * (capExtends ? 1 - capFraction : -capFraction),
         );
-      } else {
-        this.centerWorld.fromBufferAttribute(centers, index);
-        if (camera) this.centerWorld.applyMatrix4(this.matrixWorld);
-      }
-      this.tangentWorld.fromBufferAttribute(tangents, index);
-      if (camera) {
-        this.tangentWorld.transformDirection(this.matrixWorld);
-        if (camera instanceof THREE.PerspectiveCamera) {
-          this.viewDirection.subVectors(this.cameraPosition, this.centerWorld);
-        } else {
-          this.viewDirection.copy(this.cameraDirection).negate();
-        }
-        if (this.viewDirection.lengthSq() < 1e-10) this.viewDirection.set(0, 0, 1);
-        this.viewDirection.normalize();
-      } else {
-        this.viewDirection.set(0, 0, 1);
       }
 
-      this.facingSide.crossVectors(this.tangentWorld, this.viewDirection);
-      if (this.facingSide.lengthSq() < 1e-10) this.facingSide.crossVectors(this.tangentWorld, this.cameraUp);
-      if (this.facingSide.lengthSq() < 1e-10) {
-        this.facingSide.crossVectors(this.tangentWorld, new THREE.Vector3(1, 0, 0));
-        if (this.facingSide.lengthSq() < 1e-10) {
-          this.facingSide.crossVectors(this.tangentWorld, new THREE.Vector3(0, 0, 1));
-        }
-      }
-      this.facingSide.normalize();
       const spread = camera
         ? this.getCappedGlowSpread(camera, this.centerWorld, viewportHeight, maximumSpreadPixels)
         : this.glowSpread;
       const innerRadius = innerRadii.getX(index);
       const capRadialFactor = capRadialFactors.getX(index);
-      const isCapArcVertex = capGroup !== undefined && capEnd !== 0 && capFractions.getX(index) < 1;
-      const radius = isCapArcVertex
-        ? capRadius * capRadialFactor
-        : innerRadius + spread * falloffs.getX(index);
+      const radius = capGroup && capEnd !== 0
+        ? capRadius * capGroup.scale * capRadialFactor
+        : sides.getX(index) === 0
+          ? 0
+          : innerRadius + spread * falloffs.getX(index);
       const outerRadius = innerRadius + spread;
       coreRatios.setX(index, outerRadius > 0 ? innerRadius / outerRadius : 1);
       radii.setX(index, radius);
-      this.offsetWorld.copy(this.centerWorld)
-        .addScaledVector(this.facingSide, sides.getX(index) * radius);
+      this.offsetWorld.copy(this.centerWorld);
+      this.offsetLocal.fromBufferAttribute(radialDirections, index);
+      if (camera) this.offsetLocal.transformDirection(this.matrixWorld);
+      this.offsetWorld.addScaledVector(this.offsetLocal, radius);
       this.offsetLocal.copy(this.offsetWorld);
       if (camera) this.offsetLocal.applyMatrix4(this.inverseWorldMatrix);
       positions.setXYZ(index, this.offsetLocal.x, this.offsetLocal.y, this.offsetLocal.z);
