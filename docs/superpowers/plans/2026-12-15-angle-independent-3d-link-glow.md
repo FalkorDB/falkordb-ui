@@ -32,12 +32,14 @@
 ### Task 1: Replace the camera-facing link halo with radial geometry
 
 **Files:**
+
 - Modify: `web-components/canvas/src/link-shaft.ts`
 - Modify: `web-components/canvas/src/glow-material.ts`
 - Test: `web-components/canvas/tests/link-shaft.test.ts`
 - Test: `web-components/canvas/tests/canvas-dimension.test.ts`
 
 **Interfaces:**
+
 - Consumes: `LinkShaft.update(...)`, current `RibbonPath` endpoint/radius data, and existing glow material.
 - Produces: private radial glow geometry generation in `LinkShaft`; no public API changes.
 
