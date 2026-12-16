@@ -643,6 +643,28 @@ describe("3D edge shaft", () => {
     shaft.dispose();
   });
 
+  it("has a straight base edge flush with the arrow", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
+    shaft.update(start, end, null, 10, 20);
+
+    const geometry = (shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh).geometry;
+    const positions = geometry.getAttribute("position");
+    const centers = geometry.getAttribute("ribbonCenter");
+    const sides = geometry.getAttribute("ribbonSide");
+    const capEnds = geometry.getAttribute("ribbonCapEnd");
+    const minimumCenterX = Math.min(...Array.from({ length: centers.count }, (_, index) => centers.getX(index)));
+    const baseVertices = Array.from({ length: positions.count }, (_, index) => index)
+      .filter(index => Math.abs(centers.getX(index) - 170) < 1e-6);
+
+    expect(minimumCenterX).toBeCloseTo(170);
+    expect(baseVertices).toHaveLength(3);
+    expect(baseVertices.map(index => sides.getX(index))).toEqual([-1, 0, 1]);
+    expect(baseVertices.every(index => Math.abs(positions.getX(index) - 170) < 1e-6)).toBe(true);
+    expect(Array.from(capEnds.array)).not.toContain(-1);
+    shaft.dispose();
+  });
+
   it("shows rear-side arrow glow without painting over the arrow core", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
