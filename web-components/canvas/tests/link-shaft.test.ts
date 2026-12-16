@@ -656,11 +656,27 @@ describe("3D edge shaft", () => {
     const minimumCenterX = Math.min(...Array.from({ length: centers.count }, (_, index) => centers.getX(index)));
     const baseVertices = Array.from({ length: positions.count }, (_, index) => index)
       .filter(index => Math.abs(centers.getX(index) - 170) < 1e-6);
+    const basePositionBySide = new Map(
+      baseVertices.map(index => [
+        sides.getX(index),
+        new THREE.Vector3().fromBufferAttribute(positions, index),
+      ] as const),
+    );
+    const baseLeft = basePositionBySide.get(-1);
+    const baseCenter = basePositionBySide.get(0);
+    const baseRight = basePositionBySide.get(1);
 
     expect(minimumCenterX).toBeCloseTo(170);
     expect(baseVertices).toHaveLength(3);
     expect(baseVertices.map(index => sides.getX(index))).toEqual([-1, 0, 1]);
     expect(baseVertices.every(index => Math.abs(positions.getX(index) - 170) < 1e-6)).toBe(true);
+    expect(baseLeft).toBeDefined();
+    expect(baseCenter).toBeDefined();
+    expect(baseRight).toBeDefined();
+    if (baseLeft && baseCenter && baseRight) {
+      const midpoint = baseLeft.clone().add(baseRight).multiplyScalar(0.5);
+      expect(baseCenter.distanceTo(midpoint)).toBeLessThan(1e-6);
+    }
     expect(Array.from(capEnds.array)).not.toContain(-1);
     shaft.dispose();
   });
