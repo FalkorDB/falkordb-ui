@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, ShaderMaterial, Texture, type BufferGeometry, type Material } from "three";
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial, ShaderMaterial, Sprite, Texture, Uniform, type BufferGeometry, type Material } from "three";
 import { ThreeDResourceTracker } from "../src/three-d-resource-tracker";
 
 describe("ThreeDResourceTracker", () => {
@@ -66,6 +66,27 @@ describe("ThreeDResourceTracker", () => {
     expect(disposeGeometry).toHaveBeenCalledTimes(1);
   });
 
+  it("reconciles resources replaced inside a live custom visual", () => {
+    const tracker = new ThreeDResourceTracker();
+    const previousGeometry = new BoxGeometry();
+    const nextGeometry = new BoxGeometry();
+    const material = new MeshBasicMaterial();
+    const disposePrevious = vi.spyOn(previousGeometry, "dispose");
+    const disposeNext = vi.spyOn(nextGeometry, "dispose");
+    const visual = new Group().add(new Mesh(previousGeometry, material));
+    const release = tracker.acquire(visual);
+
+    visual.children[0].geometry = nextGeometry;
+    tracker.reconcile(release, visual);
+
+    expect(disposePrevious).toHaveBeenCalledTimes(1);
+    expect(disposeNext).not.toHaveBeenCalled();
+
+    release();
+
+    expect(disposeNext).toHaveBeenCalledTimes(1);
+  });
+
   it("counts duplicate resources once per visual and finds textures in shader uniforms", () => {
     const tracker = new ThreeDResourceTracker();
     const geometry = new BoxGeometry();
@@ -76,6 +97,7 @@ describe("ThreeDResourceTracker", () => {
         second: { value: { nested: texture } },
       },
     });
+
     const cycle: Record<string, unknown> = { texture };
     cycle.self = cycle;
     material.userData.cycle = cycle;
@@ -94,6 +116,31 @@ describe("ThreeDResourceTracker", () => {
     expect(disposeGeometry).toHaveBeenCalledTimes(1);
     expect(disposeMaterial).toHaveBeenCalledTimes(1);
     expect(disposeTexture).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds textures wrapped in Three.js Uniform instances", () => {
+    const tracker = new ThreeDResourceTracker();
+    const texture = new Texture();
+    const material = new ShaderMaterial({ uniforms: { texture: new Uniform(texture) } });
+    const disposeTexture = vi.spyOn(texture, "dispose");
+    const release = tracker.acquire(new Group().add(new Mesh(new BoxGeometry(), material)));
+
+    release();
+
+    expect(disposeTexture).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not dispose Three.js shared Sprite geometry", () => {
+    const tracker = new ThreeDResourceTracker();
+    const first = new Sprite();
+    const disposeGeometry = vi.spyOn(first.geometry, "dispose");
+    const release = tracker.acquire(first);
+
+    release();
+
+    expect(disposeGeometry).not.toHaveBeenCalled();
+    expect(() => tracker.acquire(new Sprite())).not.toThrow();
+    expect(disposeGeometry).not.toHaveBeenCalled();
   });
 
   it("recognizes Three.js resources from another module instance by their public markers", () => {

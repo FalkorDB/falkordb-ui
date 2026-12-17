@@ -537,29 +537,29 @@
           <div class="field-row">
             <div class="field">
               <label for="ns-selectedGlowOpacity">Glow Opacity</label>
-              <input type="number" id="ns-selectedGlowOpacity" value="0.8" min="0" max="1" step="0.1">
+              <input type="number" id="ns-selectedGlowOpacity" value="0.8" min="0" max="1" step="0.1" required>
             </div>
             <div class="field">
               <label for="ns-selectedGlowSpread">Glow Spread</label>
-              <input type="number" id="ns-selectedGlowSpread" value="12" min="0" max="40" step="1">
+              <input type="number" id="ns-selectedGlowSpread" value="12" min="0" max="40" step="1" required>
             </div>
             <div class="field">
               <label for="ns-expansionGlowOpacity">Expansion Opacity</label>
-              <input type="number" id="ns-expansionGlowOpacity" value="0.9" min="0" max="1" step="0.1">
+              <input type="number" id="ns-expansionGlowOpacity" value="0.9" min="0" max="1" step="0.1" required>
             </div>
             <div class="field">
               <label for="ns-expansionGlowSpread">Expansion Spread</label>
-              <input type="number" id="ns-expansionGlowSpread" value="10" min="0" max="40" step="1">
+              <input type="number" id="ns-expansionGlowSpread" value="10" min="0" max="40" step="1" required>
             </div>
           </div>
           <div class="field-row">
             <div class="field">
               <label for="ns-expansionGlowSpreadScale">Expansion Spread (%)</label>
-              <input type="number" id="ns-expansionGlowSpreadScale" value="90" min="0" max="100" step="5">
+              <input type="number" id="ns-expansionGlowSpreadScale" value="90" min="0" max="100" step="5" required>
             </div>
             <div class="field">
               <label for="ns-expansionGlowDuration">Expansion Duration (ms)</label>
-              <input type="number" id="ns-expansionGlowDuration" value="10000" min="0" max="30000" step="1000">
+              <input type="number" id="ns-expansionGlowDuration" value="10000" min="0" max="30000" step="1000" required>
             </div>
           </div>
           <button class="btn-primary btn-sm" onclick="applyNodeStyle()">Apply Shared Node Style</button>
@@ -1827,6 +1827,8 @@
 
     // ===== Large Graph Debug =====
     let lgDebugInterval = null;
+    let threeDDebugControls = null;
+    const refreshThreeDDebug = () => window.updateThreeDDebug();
 
     window.updateLgDebug = () => {
       const debugEl = document.getElementById('lg-debug');
@@ -1948,6 +1950,10 @@
     const dimensionSelect = document.getElementById('dimension-select');
     function updateDimensionControls() {
       const isTwoD = canvas.getDimension() === '2d';
+      if (threeDDebugControls) {
+        threeDDebugControls.removeEventListener('change', refreshThreeDDebug);
+        threeDDebugControls = null;
+      }
       const captionOptionsEnabled = isTwoD && captionPositionToggle.checked;
       dimensionSelect.value = canvas.getDimension();
       captionPositionToggle.disabled = !isTwoD;
@@ -1965,6 +1971,8 @@
           lgDebugInterval = null;
         }
         document.getElementById('lg-debug').classList.remove('visible');
+        threeDDebugControls = canvas.threeD.getGraph().controls();
+        threeDDebugControls.addEventListener('change', refreshThreeDDebug);
       }
       window.updateThreeDDebug();
     }
@@ -2042,7 +2050,6 @@
           document.getElementById('zoom-info').textContent = `Zoom: ${transform.k.toFixed(2)}x`;
           if (canvas.getDimension() !== activeDimension) return;
           if (activeDimension === '2d' && lgDebugInterval) window.updateLgDebug();
-          else if (activeDimension === '3d') window.updateThreeDDebug();
         },
         onDimensionChange: (dimension) => {
           activeDimension = dimension;

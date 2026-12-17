@@ -187,8 +187,8 @@ describe("setConfig deep merge", () => {
     ["nodeStyle.expansionGlowSpreadScale", { nodeStyle: { expansionGlowSpreadScale: 0.5 } }, "nodeStyle.expansionGlow.spreadScale"],
     ["nodeStyle.glowColor", { nodeStyle: { glowColor: [1, 2, 3] } }, "nodeStyle.expansionGlow.color"],
     ["nodeStyle.glowMaxOpacity", { nodeStyle: { glowMaxOpacity: 0.5 } }, "nodeStyle.expansionGlow.opacity"],
-    ["nodeStyle.glowSteps", { nodeStyle: { glowSteps: 4 } }, "removed"],
-    ["twoD.nodeStyle.glowSteps", { twoD: { nodeStyle: { glowSteps: 4 } } }, "removed"],
+    ["nodeStyle.glowSteps", { nodeStyle: { glowSteps: 4 } }, "no configurable ring count"],
+    ["twoD.nodeStyle.glowSteps", { twoD: { nodeStyle: { glowSteps: 4 } } }, "no configurable ring count"],
   ] as const)(
     "rejects removed glow option %s with its replacement",
     (_option, config, replacement) => {

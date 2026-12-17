@@ -39,6 +39,7 @@ function createCtxSpy() {
     clearRect: vi.fn(),
     getLineDash: vi.fn(() => []),
     createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+    createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
     measureText: vi.fn(() => ({
       width: 10,
       actualBoundingBoxAscent: 2,
@@ -415,6 +416,55 @@ describe("viewport culling", () => {
     expect(ctx.arc).not.toHaveBeenCalled();
   });
 
+  it("keeps a low-zoom expansion pulse when its rendered radius enters the viewport", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { viewportPadding: 0 },
+      nodeStyle: {
+        expansionGlow: { opacity: 0.9, spread: 30, spreadScale: 1, duration: 10_000 },
+      },
+    });
+    canvas.setData(SIMPLE_DATA);
+    const instance = getLastInstance();
+    setupInstanceDimensions(instance);
+
+    const node = canvas.getGraphData().nodes[0];
+    Object.assign(node, { x: 4_100, y: 0, size: 6, expand: [true, new Date()] });
+    triggerZoom({ k: 0.1, x: 0, y: 0 });
+
+    const context = createCtxSpy();
+    instance.callbacks.nodeCanvasObject!(node, context);
+
+    expect(context.createRadialGradient).toHaveBeenCalled();
+  });
+
+  it("keeps a selected link when its halo reaches the viewport beyond its arrow and label", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { viewportPadding: 0 },
+      isLinkSelected: () => true,
+      linkStyle: { selectedGlowOpacity: 0.8, selectedGlowSpread: 20 },
+    });
+    canvas.setData(SIMPLE_DATA);
+    const instance = getLastInstance();
+    setupInstanceDimensions(instance);
+    const link = canvas.getGraphData().links[0];
+    link.source = { ...canvas.getGraphData().nodes[0], x: 0, y: 310, size: 6 } as GraphNode;
+    link.target = { ...canvas.getGraphData().nodes[1], x: 100, y: 310, size: 6 } as GraphNode;
+    link.arrowSize = 0;
+    link.fontSize = 0;
+    triggerZoom({ k: 1, x: 0, y: 0 });
+
+    const context = createCtxSpy();
+    instance.callbacks.linkCanvasObject!(link, context, 1);
+
+    expect(context.createLinearGradient).toHaveBeenCalled();
+  });
+
   it("disabling largeGraph stops culling — previously culled nodes are drawn", () => {
     const canvas = createCanvas();
     canvas.setConfig({
@@ -712,6 +762,56 @@ describe("low-zoom draw skipping", () => {
       expect(object.visible).toBe(true);
     });
 
+    it("orders initially selected offscreen nodes above unselected nodes", async () => {
+      const canvas = createCanvas();
+      const data = create3DData();
+      data.nodes.forEach((node) => { node.x = 10000; });
+      const isNodeSelected = vi.fn((node: GraphNode) => node.id === 2);
+      canvas.setConfig({
+        isNodeSelected,
+        largeGraph: { enabled: true },
+      });
+      canvas.setData(data);
+      await canvas.setDimension("3d");
+
+      expect(canvas.getOrderedNodes().map((node) => node.id)).toEqual([1, 2, 3, 4]);
+      const selectedNode = canvas.getGraphData().nodes[1];
+      expect(isNodeSelected).not.toHaveBeenCalledWith(selectedNode);
+
+      selectedNode.x = 0;
+      const graph = forceGraph3DMockState.lastInstance!;
+      const nodeFactory = graph.callback("nodeThreeObject") as (node: GraphNode) => Object3D;
+      const object = nodeFactory(selectedNode);
+      object.position.set(0, 0, 0);
+      Object.assign(object, { __graphObjType: "node", __data: selectedNode });
+      graph.sceneObject.add(object);
+      forceGraph3DMockState.lastInstance!.controlsChanged();
+
+      expect(isNodeSelected).toHaveBeenCalledWith(selectedNode);
+      expect(canvas.getOrderedNodes().map((node) => node.id)).toEqual([1, 3, 4, 2]);
+    });
+
+    it("refreshes link selection order when a link object is created", async () => {
+      let selectedLinkId = 0;
+      const canvas = createCanvas();
+      canvas.setConfig({
+        isLinkSelected: (link) => link.id === selectedLinkId,
+        largeGraph: { enabled: true },
+      });
+      canvas.setData(create3DData());
+      await canvas.setDimension("3d");
+
+      expect(canvas.getOrderedLinks().map((link) => link.id)).toEqual([1, 2]);
+      selectedLinkId = 1;
+      const graph = forceGraph3DMockState.lastInstance!;
+      const link = canvas.getGraphData().links[0];
+      const factory = graph.callback("linkThreeObject") as (current: typeof link) => Object3D;
+      graph.sceneObject.add(factory(link));
+      graph.controlsChanged();
+
+      expect(canvas.getOrderedLinks().map((current) => current.id)).toEqual([2, 1]);
+    });
+
     it("counts partial bounds and actual captions independently of the caption limit", async () => {
       vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ({
         measureText: (text: string) => ({ width: text.length * 10 }),
@@ -882,6 +982,7 @@ describe("low-zoom draw skipping", () => {
       const object = nodeFactory(node);
       object.position.set(10000, 0, 0);
       graph.sceneObject.add(object);
+      graph.controlsChanged();
 
       expect(nodeObject).toHaveBeenCalledTimes(1);
       expect(object.visible).toBe(true);

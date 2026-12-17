@@ -176,6 +176,8 @@ export class Graph3D {
 
   private renderOrderLinkCount = 0;
 
+  private selectionObservationDirty = false;
+
   private readonly resourceTracker = new ThreeDResourceTracker();
 
   private pendingRemovedVisualCleanup = false;
@@ -237,6 +239,10 @@ export class Graph3D {
   private readonly projection = new THREE.Matrix4();
 
   private readonly bounds = new THREE.Sphere();
+
+  private readonly customVisualBounds = new THREE.Box3();
+
+  private readonly customVisualSphere = new THREE.Sphere();
 
   private readonly nodeGlowWorldPosition = new THREE.Vector3();
 
@@ -344,13 +350,25 @@ export class Graph3D {
     return this.frustum.intersectsSphere(this.bounds);
   }
 
+  private customVisualInView(object: THREE.Object3D) {
+    const largeGraph = this.host.config.largeGraph;
+    if (!largeGraph.enabled) return true;
+    object.updateWorldMatrix(true, true);
+    this.customVisualBounds.setFromObject(object);
+    if (this.customVisualBounds.isEmpty()) return false;
+    this.customVisualBounds.getBoundingSphere(this.customVisualSphere);
+    this.customVisualSphere.radius += Math.max(0, largeGraph.viewportPadding);
+    return this.frustum.intersectsSphere(this.customVisualSphere);
+  }
+
   private syncNode(node: Node3D, parts: NodeParts) {
     const shapeRadius = node.shape === "square" ? Math.sqrt(3) : 1;
-    const { selectedGlowSpread, selectedGlowOpacity, expansionGlow } = this.host.config.nodeStyle;
+    const { selectedGlowSpread, selectedGlowOpacity, expansionGlow, strokeWidthUnselected, strokeWidthSelected } = this.host.config.nodeStyle;
     const selectedNodeRadius = getSelectedNodeOutlineRadius(
       node.size,
       selectedGlowSpread * SELECTED_NODE_GLOW_MAX_RESPONSE,
       selectedGlowOpacity,
+      strokeWidthSelected,
     );
     const expansionTime = node.expand?.[1];
     const expansionActive = !!expansionTime
@@ -360,16 +378,28 @@ export class Graph3D {
     const expansionRadius = expansionActive
       ? node.size + expansionGlow.spread * expansionGlow.spreadScale
       : 0;
-    const nodeRadius = Math.max(selectedNodeRadius, expansionRadius);
+    const outlineRadius = node.size + Math.max(strokeWidthUnselected, strokeWidthSelected);
+    const nodeRadius = Math.max(selectedNodeRadius, expansionRadius, outlineRadius);
+    const largeGraph = this.host.config.largeGraph;
+    const { largeGraph: threeDLargeGraph } = this.host.config.modeConfig.threeD;
+    const showCaption = !largeGraph.enabled || this.host.data.nodes.length <= threeDLargeGraph.maxLabeledElements;
+    const mayHaveCaption = showCaption && this.host.config.captionsKeys.length > 0;
     const captionRadius = parts.label
       ? Math.hypot(parts.label.position.x, parts.label.position.y, parts.label.position.z) +
         parts.label.scale.length() / 2
-      : 0;
+      : mayHaveCaption
+        ? Math.hypot(
+          node.size * SELECTED_OUTLINE_SCALE + this.host.config.nodeStyle.captionFontSize,
+          (MAX_LABEL_TEXTURE_WIDTH * this.host.config.nodeStyle.captionFontSize / LABEL_TEXTURE_HEIGHT) / 2,
+          this.host.config.nodeStyle.captionFontSize / 2,
+        )
+        : 0;
     const radius = Math.max(nodeRadius * shapeRadius, captionRadius);
     const nodeVisible = node.visible !== false;
     const inView = this.inView(node, radius);
     const factory = this.host.config.modeConfig.threeD.nodeObject;
-    const visible = nodeVisible && (inView || !!factory || !!parts.customVisual);
+    const customVisible = parts.customVisual ? this.customVisualInView(parts.customVisual) : false;
+    const visible = nodeVisible && (inView || customVisible || factory !== undefined);
     parts.group.visible = visible;
     if (visible && parts.dirty) {
       const state = this.nodeRenderState(node);
@@ -385,7 +415,9 @@ export class Graph3D {
       this.styleNode(node, parts, state);
       parts.dirty = false;
     }
-    parts.group.visible = nodeVisible && (inView || !!parts.customVisual);
+    parts.group.visible = nodeVisible && (inView || (
+      parts.customVisual ? this.customVisualInView(parts.customVisual) : false
+    ));
     if (parts.label) parts.label.visible = nodeVisible && inView && this.details.nodes;
   }
 
@@ -397,9 +429,14 @@ export class Graph3D {
 
   private updateViewport() {
     this.updateFrustum();
+    let nodeVisibilityChanged = false;
     for (const node of this.host.data.nodes) {
       const parts = this.nodeParts.get(node);
-      if (parts) this.syncNode(node, parts);
+      if (parts) {
+        const wasVisible = parts.group.visible;
+        this.syncNode(node, parts);
+        nodeVisibilityChanged ||= wasVisible !== parts.group.visible;
+      }
     }
     for (const link of this.host.data.links) {
       const label = this.linkParts.get(link)?.label;
@@ -424,6 +461,12 @@ export class Graph3D {
           size: node.size,
         });
       }
+    }
+    if (nodeVisibilityChanged || this.selectionObservationDirty) {
+      this.selectionObservationDirty = false;
+      this.observeGraphSelectionOrder();
+      this.refreshRenderOrderIndices();
+      this.applyRenderOrders();
     }
     this.instances.update(
       items,
@@ -546,14 +589,14 @@ export class Graph3D {
       rightPointer = event.pointerId;
       previousRightAction = controls.mouseButtons.RIGHT;
       controls.mouseButtons.RIGHT = null;
-      if (!this.hoveredNode && !this.hoveredLink) {
+      if (!controls.noPan && !this.hoveredNode && !this.hoveredLink) {
         panPointer = event.pointerId;
         lastPointer = { x: event.clientX, y: event.clientY };
       }
     };
     const panMove = (event: PointerEvent) => {
       if (panPointer !== event.pointerId || !lastPointer) return;
-      if (!controls.enabled) {
+      if (!controls.enabled || controls.noPan) {
         lastPointer = { x: event.clientX, y: event.clientY };
         return;
       }
@@ -656,7 +699,8 @@ export class Graph3D {
         parts.dirty = true;
         if (refreshCustomVisuals) parts.refreshCustomVisual = true;
       }
-      this.observeVisibleSelectionOrder();
+      this.observeGraphSelectionOrder();
+      this.selectionObservationDirty = false;
 
       let colorsChanged = false;
       for (const link of this.host.data.links) {
@@ -1495,6 +1539,7 @@ export class Graph3D {
     }
     this.nodeParts.set(node, parts);
     this.nodePartsById.set(node.id, { node, parts });
+    this.selectionObservationDirty = true;
     this.applyNodeRenderOrder(node, parts);
 
     return group;
@@ -1723,7 +1768,7 @@ export class Graph3D {
 
   private setSelectedNodeGlowRadius(node: GraphNode, glow: THREE.Mesh, spread: number) {
     const { selectedGlowOpacity, strokeWidthSelected } = this.host.config.nodeStyle;
-    const outerRadius = getSelectedNodeOutlineRadius(node.size, spread, selectedGlowOpacity);
+    const outerRadius = getSelectedNodeOutlineRadius(node.size, spread, selectedGlowOpacity, strokeWidthSelected);
     const material = glow.material as THREE.ShaderMaterial;
     material.uniforms.bodyFacingThreshold.value =
       Math.sqrt(Math.max(0, 1 - (node.size / outerRadius) ** 2));
@@ -1780,6 +1825,7 @@ export class Graph3D {
     this.linkPartsById.set(link.id, { link, parts });
     if (shaft) this.linkShafts.set(link, shaft);
     else this.linkShafts.delete(link);
+    this.selectionObservationDirty = true;
     this.applyLinkRenderOrder(link, parts);
     return shaft;
   }
@@ -1969,7 +2015,13 @@ export class Graph3D {
         const update = this.host.config.modeConfig.threeD.linkObjectPositionUpdate;
         if (update) {
           object.position.set(0, 0, 0);
-          update(parts.customVisual, coordinates, link);
+          try {
+            update(parts.customVisual, coordinates, link);
+          } finally {
+            if (parts.releaseCustomVisual) {
+              this.resourceTracker.reconcile(parts.releaseCustomVisual, parts.customVisual);
+            }
+          }
         } else {
           object.position.set(0, 0, 0);
           parts.customVisual.position.copy(midpoint);
@@ -2059,20 +2111,12 @@ export class Graph3D {
     this.applyLinkRenderOrder(link, next);
   }
 
-  private observeVisibleSelectionOrder() {
-    const nodes = [...this.nodeParts.entries()]
-      .filter(([node, parts]) =>
-        node.visible !== false
-        && this.host.data.nodes.includes(node)
-        && parts.group.visible)
-      .map(([node]) => node)
+  private observeGraphSelectionOrder() {
+    const nodes = this.host.data.nodes
+      .filter((node) => node.visible !== false && this.nodeParts.get(node)?.group.visible)
       .sort((first, second) => first.id - second.id);
-    const links = [...this.linkParts.entries()]
-      .filter(([link, parts]) =>
-        link.visible !== false
-        && this.host.data.links.includes(link)
-        && parts.root.visible)
-      .map(([link]) => link)
+    const links = this.host.data.links
+      .filter((link) => link.visible !== false)
       .sort((first, second) => first.id - second.id);
     this.host.observeNodeSelections(nodes);
     this.host.observeLinkSelections(links);
@@ -2188,6 +2232,8 @@ export class Graph3D {
     this.releaseCustomVisual(parts.releaseCustomVisual);
     if (parts.selectedGlow) this.disposeNodeGlow(parts.selectedGlow);
     if (parts.expansionGlow) this.disposeNodeGlow(parts.expansionGlow);
+    if (parts.body.material !== replacement?.body.material) parts.body.material.dispose();
+    if (parts.outlineMaterial !== replacement?.outlineMaterial) parts.outlineMaterial.dispose();
     parts.group.removeFromParent();
   }
 
@@ -2262,12 +2308,8 @@ function updateDashedLine(
   const endParameter = length > 0
     ? THREE.MathUtils.clamp(1 - (targetRadius + arrowLength + edgeGap) / length, startParameter, 1)
     : 0;
-  const startDistance = curve
-    ? getCurveLengthAtParameter(curve, startParameter)
-    : length * startParameter;
-  const endDistance = curve
-    ? getCurveLengthAtParameter(curve, endParameter)
-    : length * endParameter;
+  const startDistance = length * startParameter;
+  const endDistance = length * endParameter;
   const renderedLength = Math.max(0, endDistance - startDistance);
   if (pattern.length === 0) return { scaled: false, segments: [] };
 
@@ -2301,7 +2343,7 @@ function updateDashedLine(
           const segmentEnd = startDistance + distance + (span * (segment + 1)) / segments;
           const from = curve ? curve.getPointAt(segmentStart / length) : start.clone().lerp(end, segmentStart / length);
           const to = curve
-            ? segmentEnd >= endDistance ? curve.getPoint(endParameter) : curve.getPointAt(segmentEnd / length)
+            ? curve.getPointAt(segmentEnd / length)
             : start.clone().lerp(end, segmentEnd / length);
           positions.push(from.x, from.y, from.z, to.x, to.y, to.z);
         }
@@ -2341,15 +2383,6 @@ function updateDashedLine(
     line.geometry.computeBoundingSphere();
   }
   return { scaled: patternScale > 1, segments: positions };
-}
-
-function getCurveLengthAtParameter(curve: THREE.Curve<THREE.Vector3>, parameter: number): number {
-  const lengths = curve.getLengths();
-  const index = parameter * (lengths.length - 1);
-  const lowerIndex = Math.floor(index);
-  const upperIndex = Math.min(lowerIndex + 1, lengths.length - 1);
-  const fraction = index - lowerIndex;
-  return lengths[lowerIndex] + (lengths[upperIndex] - lengths[lowerIndex]) * fraction;
 }
 
 function updateDashedMeshGeometry(geometry: THREE.BufferGeometry, endpoints: number[], width: number) {

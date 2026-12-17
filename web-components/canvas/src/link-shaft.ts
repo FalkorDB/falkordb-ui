@@ -16,6 +16,8 @@ type RibbonCapGroup = {
   endAxis: THREE.Vector3 | null;
   startBaseRadius: number;
   endBaseRadius: number;
+  startMaxLength: number;
+  endMaxLength: number;
   startRadius: number;
   endRadius: number;
   startExtends: boolean;
@@ -227,15 +229,18 @@ export class LinkShaft extends THREE.Group {
       return;
     }
 
-    const startT = THREE.MathUtils.clamp((sourceRadius + edgeGap) / length, 0, 1);
-    const endT = THREE.MathUtils.clamp(1 - (targetRadius + arrowLength + edgeGap) / length, 0, 1);
+    const startProgress = THREE.MathUtils.clamp((sourceRadius + edgeGap) / length, 0, 1);
+    const shaftEndProgress = THREE.MathUtils.clamp(1 - (targetRadius + arrowLength + edgeGap) / length, startProgress, 1);
+    const arrowEndProgress = THREE.MathUtils.clamp(1 - (targetRadius + edgeGap) / length, startProgress, 1);
+    const startT = path.getUtoTmapping(startProgress, length * startProgress);
+    const endT = path.getUtoTmapping(shaftEndProgress, length * shaftEndProgress);
     this.shaft.visible = endT > startT;
     this.lastPath = path;
     this.lastPathValid = endT > startT;
     this.lastCurved = !!curve;
     this.glowStart = startT;
-    this.glowShaftEnd = THREE.MathUtils.clamp(1 - (targetRadius + arrowLength + edgeGap) / length, startT, 1);
-    this.glowArrowEnd = THREE.MathUtils.clamp(1 - (targetRadius + edgeGap) / length, startT, 1);
+    this.glowShaftEnd = endT;
+    this.glowArrowEnd = path.getUtoTmapping(arrowEndProgress, length * arrowEndProgress);
     if (!this.lastPathValid) {
       this.points = new Float64Array(0);
       this.updateGlowGeometry();
@@ -324,6 +329,7 @@ export class LinkShaft extends THREE.Group {
     mesh.name = name;
     mesh.renderOrder = -1;
     mesh.visible = false;
+    mesh.frustumCulled = false;
     mesh.onBeforeRender = (renderer, _scene, camera) => this.updateGlowForCamera(renderer, camera);
     return mesh;
   }
@@ -363,9 +369,7 @@ export class LinkShaft extends THREE.Group {
       return;
     }
     this.updateGlowMaterial(this.glowMesh.material);
-    const shaftStart = this.lastPath.getPoint(this.glowStart);
-    const shaftEnd = this.lastPath.getPoint(this.glowShaftEnd);
-    const shaftLength = shaftStart.distanceTo(shaftEnd);
+    const shaftLength = new TrimmedCurve(this.lastPath, this.glowStart, this.glowShaftEnd).getLength();
     const shaftVisible = this.glowDashSegments === null
       ? shaftLength > 0
       : this.glowDashSegments.length > 0;
@@ -560,6 +564,28 @@ export class LinkShaft extends THREE.Group {
       }
 
       if (capGroupIndex >= 0) {
+        const startMaxLength = path.startCap
+          ? path.startCap.extends
+            ? Number.POSITIVE_INFINITY
+            : path.points.length > 1
+              ? Math.max(
+                0,
+                new THREE.Vector3().subVectors(path.points[1], path.startCap.tip).dot(pathTangents[0]),
+              )
+              : path.totalLength
+          : 0;
+        const endMaxLength = path.endCap
+          ? path.endCap.extends
+            ? Number.POSITIVE_INFINITY
+            : path.points.length > 1
+              ? Math.max(
+                0,
+                new THREE.Vector3()
+                  .subVectors(path.endCap.tip, path.points[path.points.length - 2])
+                  .dot(pathTangents[pathTangents.length - 1]),
+              )
+              : path.totalLength
+          : 0;
         const startAxis = path.startCap ? pathTangents[0].clone().negate() : null;
         const endAxis = path.endCap ? pathTangents[pathTangents.length - 1].clone() : null;
         capGroups.push({
@@ -572,6 +598,8 @@ export class LinkShaft extends THREE.Group {
           endAxis,
           startBaseRadius: path.startCap ? path.startCap.radius - this.glowSpread : 0,
           endBaseRadius: path.endCap ? path.endCap.radius - this.glowSpread : 0,
+          startMaxLength,
+          endMaxLength,
           startRadius: 0,
           endRadius: 0,
           startExtends: path.startCap?.extends ?? false,
@@ -829,7 +857,7 @@ export class LinkShaft extends THREE.Group {
           const spread = camera
             ? this.getCappedGlowSpread(camera, this.centerWorld, viewportHeight, maximumSpreadPixels)
             : this.glowSpread;
-          capGroup.startRadius = capGroup.startBaseRadius + spread;
+          capGroup.startRadius = Math.min(capGroup.startBaseRadius + spread, capGroup.startMaxLength);
         }
         if (capGroup.endIndex !== null && capGroup.endTip) {
           this.centerWorld.copy(capGroup.endTip);
@@ -837,7 +865,7 @@ export class LinkShaft extends THREE.Group {
           const spread = camera
             ? this.getCappedGlowSpread(camera, this.centerWorld, viewportHeight, maximumSpreadPixels)
             : this.glowSpread;
-          capGroup.endRadius = capGroup.endBaseRadius + spread;
+          capGroup.endRadius = Math.min(capGroup.endBaseRadius + spread, capGroup.endMaxLength);
         }
         const requestedCapLength = (capGroup.startExtends ? 0 : capGroup.startRadius)
           + (capGroup.endExtends ? 0 : capGroup.endRadius);

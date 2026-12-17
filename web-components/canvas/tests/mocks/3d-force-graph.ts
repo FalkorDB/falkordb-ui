@@ -154,6 +154,8 @@ export class MockForceGraph3DInstance {
     this.cameraObject.position.copy(this.cameraPos);
     this.cameraObject.aspect = this.width() / this.height();
     this.cameraObject.updateProjectionMatrix();
+    const target = this.controlsState.target as Vec3;
+    this.cameraObject.lookAt(target.x, target.y, target.z);
     this.cameraObject.updateMatrixWorld();
     return this.cameraObject;
   }

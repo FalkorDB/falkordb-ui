@@ -143,6 +143,7 @@ function GraphVisualization() {
 | **getZoom**() | | Get current zoom level. |
 | **zoom**(*zoomLevel*) | | Set zoom level. |
 | **zoomToFit**(*paddingMultiplier*, *filter*) | `1.0`, `undefined` | Auto-fit all visible nodes in view. Optional padding multiplier and node filter function. |
+
 Renderer-specific operations use typed namespaces and throw a clear error if
 their renderer is not active:
 
@@ -201,7 +202,8 @@ stay at the top level; renderer-specific settings are nested under `twoD` and
 | `pinOnDragEnd` | `false` | Pin nodes after dragging |
 | `isNodeSelected` | | Function: `(node: GraphNode) => boolean` |
 | `isLinkSelected` | | Function: `(link: GraphLink) => boolean` |
-| `twoD` | | 2D-only styles, custom Canvas renderers, dash patterns, and large-graph controls |
+| `largeGraph` | | Shared viewport culling, viewport padding, and low-zoom detail controls for both renderers |
+| `twoD` | | 2D-only styles, custom Canvas renderers, and dash patterns |
 | `threeD` | | 3D-only custom Three.js renderers, link styling, and caption limits |
 
 `nodeStyle`, `linkStyle`, and `interaction` at the top level contain fields
@@ -300,7 +302,8 @@ hover. Dashed links retain their dash pattern through the halo.
   active in 3D regardless of this setting.
 - `threeD.largeGraph.maxLabeledElements` defaults to `1000`, and
   `threeD.largeGraph.nodeInstancing` defaults to `true`. These 3D-only settings
-  are retained while switching dimensions.
+  are retained while switching dimensions. The caption limit applies only
+  while shared `largeGraph.enabled` is true.
 - `threeD.linkWidth`: unselected 3D link width in world units; defaults to `0`
   (the existing hairline). The configured width and selected-link emphasis also
   apply to dashed links.
@@ -394,7 +397,7 @@ In 3D:
 - Selected shafts reuse their geometry while their path, width and clipping inputs are unchanged. Shaft materials are shared by color and selection; cache eviction above 256 entries affects unused materials only, so graphs with more active colors do not churn materials on hover.
 - `tree` and `radial` keep their 2D positions, so face-on they read exactly as in 2D with no node over another, and each level sits one level distance further back than the one above it, the root nearest. Seen side-on the levels step back like stairs: a tree's levels each line up as one point, and a radial ring as one line. Both are pinned, so they hold still; picking a layout turns the view face-on again.
 - Pausing the animation or pinning stops a `force` layout's simulation.
-- Nodes are spheres (cubes for `shape: 'square'`) with the caption underneath; selected nodes get an outline in their border color and selected links are drawn thicker. Individual captions are limited when either node or link count exceeds `threeD.largeGraph.maxLabeledElements` (default `1000`); the renderer continues to use Three.js frustum culling independently.
+- Nodes are spheres (cubes for `shape: 'square'`) with the caption underneath; selected nodes get an outline in their border color and selected links are drawn thicker. While shared `largeGraph.enabled` is true, individual captions are limited when either node or link count exceeds `threeD.largeGraph.maxLabeledElements` (default `1000`); the renderer continues to use Three.js frustum culling independently.
 - A node that was already pinned before dragging returns to its starting position; with `pinOnDragEnd` enabled, an unpinned node is pinned at its drop position.
 - Custom `twoD.node` / `twoD.link` canvas renderers and `twoD.linkLineDash`
   apply to 2D only. The expansion pulse and selected-node halo use shared
@@ -552,8 +555,9 @@ outlines. Custom renderers control their own geometry.
 | `data` | *required* | Link properties as key-value pairs |
 
 In 2D, `width` and `arrowSize` are doubled while the link is selected. In 3D,
-the selected link width is `1.5 × max(link.width, threeD.linkWidth)` and the
-arrow length is emphasized; unselected width comes from `threeD.linkWidth`.
+the selected link width uses `threeD.linkWidthSelected` when configured;
+otherwise it is `1.5 × max(link.width, threeD.linkWidth)`. The arrow length is
+emphasized, and the unselected width comes from `threeD.linkWidth`.
 
 #### GraphNode
 Internal format with computed properties:
@@ -659,7 +663,7 @@ canvas.setConfig({
       const material = sharedMaterial.clone();
       material.opacity = state.opacity;
       material.transparent = state.opacity < 1;
-      const mesh = new THREE.Mesh(sharedGeometry, material);
+      const mesh = new THREE.Mesh(sharedGeometry.clone(), material);
       mesh.userData.nodeId = node.id;
       return mesh;
     },

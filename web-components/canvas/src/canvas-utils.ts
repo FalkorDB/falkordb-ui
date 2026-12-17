@@ -43,15 +43,13 @@ export const DEFAULT_CANVAS_FOREGROUND = '#1A1A1A';
 export const LINK_DISTANCE = 45;
 /** Default circle/sphere radius or half the square/cube side length (world units). */
 export const NODE_SIZE = 9;
-/** Selected border width is a small fraction of node size in 3D. */
+/** Shared multiplier for the base node outline radius in both renderers. */
 export const SELECTED_BORDER_SCALE = 1.05;
-/** Both renderers use the same normalized selected-halo envelope and opacity. */
-export const SELECTED_GLOW_OPACITY_SCALE = 0.9;
 /** Default link line width, in screen pixels (divided by globalScale so it stays constant while zooming) */
 export const LINK_WIDTH = 1;
 /** Selected 3D links scale their inherited width by this amount. */
 export const SELECTED_LINK_WIDTH_SCALE = 1.5;
-/** CSS pixels per 3D world unit in the default reference view used for glow parity. */
+/** CSS pixels per world unit in the default 3D reference view, shared to calibrate glow scale. */
 export const THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT = 1.566;
 export const SELECTED_GLOW_MIN_RESPONSE = 1.25;
 export const SELECTED_GLOW_MAX_RESPONSE = 1.5;
@@ -80,11 +78,15 @@ export function getSelectedNodeOutlineRadius(
   nodeSize: number,
   selectedGlowSpread: number,
   selectedGlowOpacity: number,
+  strokeWidthSelected = 0,
 ): number {
-  return getNodeOutlineRadius(
-    nodeSize,
-    selectedGlowSpread * nodeSize / NODE_SIZE,
-    selectedGlowOpacity,
+  return Math.max(
+    getNodeOutlineRadius(
+      nodeSize,
+      selectedGlowSpread * nodeSize / NODE_SIZE,
+      selectedGlowOpacity,
+    ),
+    nodeSize + Math.max(0, strokeWidthSelected),
   );
 }
 

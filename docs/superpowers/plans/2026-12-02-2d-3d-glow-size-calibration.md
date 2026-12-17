@@ -38,7 +38,7 @@
 - Consumes: `get2DGlowBlur(legacySpread: number, zoom: number): number`
 - Produces: the same helper and signature, using the measured calibration factor instead of `0.87`
 
-- [x] **Step 1: Measure the current rendered halo extents**
+- [ ] **Step 1: Measure the current rendered halo extents**
 
 Use the running example with the same selected node and glow settings in 2D
 and 3D at the default 1.43x zoom. Record the visible halo widths in screen
@@ -49,7 +49,10 @@ pixels and calculate the 2D calibration as:
 Expected: a numeric calibration that brings the 2D halo close to the 3D halo
 at the reference view; do not change 3D values to force a match.
 
-- [x] **Step 2: Update the conversion test with the measured calibration**
+No before/after pixel measurements were recorded for this task, so the
+calibration cannot be described as visually measured.
+
+- [ ] **Step 2: Update the conversion test with the measured calibration**
 
 In `describe("2D glow blur conversion")`, assert the measured calibration
 against zoom values `0.5`, `1`, and `1.43`; retain the existing linear zoom
@@ -62,13 +65,13 @@ Run: `npm --prefix web-components/canvas test -- tests/canvas-rendering.test.ts`
 
 Expected: FAIL because the implementation still uses the old `0.87` factor.
 
-- [x] **Step 4: Apply the measured calibration**
+- [ ] **Step 4: Apply the measured calibration**
 
 In `web-components/canvas/src/canvas-utils.ts`, replace
 `TWO_D_GLOW_BLUR_CALIBRATION = 0.87` with the measured calibration from Step 1.
 Do not modify the 3D shader, geometry, or configuration.
 
-- [x] **Step 5: Run Canvas verification**
+- [ ] **Step 5: Run Canvas verification**
 
 Run:
 
@@ -80,10 +83,12 @@ Run:
 Expected: all commands pass; the example's 2D halo is closer in apparent size
 to 3D at 1.43x, while 2D remains one shadow and 3D remains unchanged.
 
-Verification note: all automated checks passed. The browser served the current
+Verification note: automated checks passed. The browser served the current
 worktree, but the live cross-dimension comparison could not be confirmed:
 switching to 3D triggered aborted `esm.sh` module requests, and the resulting
-browser capture was not reliable evidence of the rendered halo size.
+browser capture was not reliable evidence of the rendered halo size. Keep the
+measurement and calibration steps unchecked until rendered pixel extents are
+recorded.
 
 - [ ] **Step 6: Commit the task files**
 

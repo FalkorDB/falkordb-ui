@@ -18,11 +18,13 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
     vertexShader: `
       varying vec3 vOutlineNormal;
       varying vec3 vOutlineViewPosition;
+      varying vec3 vOutlineLocalPosition;
 
       void main() {
         vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
         vOutlineNormal = normalize(normalMatrix * normal);
         vOutlineViewPosition = -viewPosition.xyz;
+        vOutlineLocalPosition = position;
         gl_Position = projectionMatrix * viewPosition;
       }
     `,
@@ -40,6 +42,7 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
       uniform float squareShape;
       varying vec3 vOutlineNormal;
       varying vec3 vOutlineViewPosition;
+      varying vec3 vOutlineLocalPosition;
 
       void main() {
         float facing = abs(dot(normalize(vOutlineNormal), normalize(vOutlineViewPosition)));
@@ -54,8 +57,18 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
           0.0,
           1.0
         );
+        float squareRadiusRatio = sqrt(max(1.0 - bodyFacingThreshold * bodyFacingThreshold, 0.0));
+        float squareSurfaceDistance = max(abs(vOutlineLocalPosition.x), abs(vOutlineLocalPosition.y));
+        float squareGlowT = clamp(
+          (squareSurfaceDistance - squareRadiusRatio) / max(1.0 - squareRadiusRatio, 0.001),
+          0.0,
+          1.0
+        );
+        float squareGlowBand = squareSurfaceDistance <= squareRadiusRatio
+          ? 0.0
+          : pow(1.0 - squareGlowT, glowFalloffExponent);
         float glowBand = squareShape > 0.5
-          ? 1.0 - smoothstep(0.0, bodyThreshold, facing)
+          ? squareGlowBand
           : pow(1.0 - glowT, glowFalloffExponent);
         glowBand = mix(glowVisibilityFloor, 1.0, glowBand);
         if (glowMaskCore > 0.5 && squareShape < 0.5 && facing > bodyThreshold) glowBand = 0.0;

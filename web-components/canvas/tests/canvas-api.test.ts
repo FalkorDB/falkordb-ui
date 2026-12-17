@@ -207,7 +207,7 @@ describe("getGraph", () => {
     expect(graph).toBe(getLastInstance());
   });
 
-  it("returns undefined before element is connected to DOM", () => {
+  it("throws before the 2D renderer is initialized", () => {
     // Create but don't append to DOM
     const canvas = document.createElement("falkordb-canvas") as CanvasElement;
     expect(() => canvas.twoD.getGraph()).toThrow(/2D renderer is not active/i);

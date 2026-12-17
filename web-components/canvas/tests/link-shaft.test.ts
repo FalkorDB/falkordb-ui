@@ -437,6 +437,28 @@ describe("3D edge shaft", () => {
     expect(positions.getX(1)).toBeCloseTo(166);
   });
 
+  it("trims curved shafts by arc distance rather than curve parameter", () => {
+    const curve = new THREE.CubicBezierCurve3(
+      start,
+      new THREE.Vector3(5, 0, 0),
+      new THREE.Vector3(15, 80, 0),
+      end,
+    );
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.update(start, end, curve, 0, 0, 10, 0);
+
+    const body = shaft.children[0] as THREE.Mesh;
+    const positions = body.geometry.getAttribute("position");
+    const firstRingCenter = new THREE.Vector3();
+    for (let index = 0; index < 7; index++) {
+      firstRingCenter.add(new THREE.Vector3().fromBufferAttribute(positions, index));
+    }
+    firstRingCenter.divideScalar(7);
+
+    expect(firstRingCenter.distanceTo(curve.getPointAt(10 / curve.getLength()))).toBeLessThan(0.2);
+    shaft.dispose();
+  });
+
   it("extends the selected glow beyond link endpoints without changing shaft gaps", () => {
     const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
     shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
@@ -519,15 +541,32 @@ describe("3D edge shaft", () => {
   it.each([
     new THREE.QuadraticBezierCurve3(start, new THREE.Vector3(100, 150, 30), end),
     new THREE.CubicBezierCurve3(start, new THREE.Vector3(100, 100, 0), new THREE.Vector3(-100, 100, 0), start),
-  ])("trims curves and self-loops at the native arrow parameter", curve => {
+  ])("trims curves and self-loops by arc distance", curve => {
     const shaft = new LinkShaft(new THREE.Object3D(), 0, new THREE.LineBasicMaterial());
     shaft.update(start, end, curve, 10, 20);
     const body = shaft.children[0] as THREE.Line;
     const positions = body.geometry.getAttribute("position");
-    const tail = curve.getPoint(1 - 30 / curve.getLength());
+    const tail = curve.getPointAt(1 - 30 / curve.getLength());
     const endpoint = new THREE.Vector3().fromBufferAttribute(positions, positions.count - 1);
     expect(endpoint.distanceTo(tail)).toBeLessThan(0.00001);
     expect(positions.count).toBe(31);
+  });
+
+  it("keeps glow visible on a closed self-loop", () => {
+    const loop = new THREE.CubicBezierCurve3(
+      start,
+      new THREE.Vector3(100, 150, 0),
+      new THREE.Vector3(-100, 150, 0),
+      start,
+    );
+    const shaft = new LinkShaft(new THREE.Object3D(), 0, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, start, loop, 0, 0);
+
+    const glow = shaft.getObjectByName("selected-link-glow") as THREE.Mesh;
+    expect(glow.visible).toBe(true);
+    expect(glow.geometry.getAttribute("position").count).toBeGreaterThan(0);
+    shaft.dispose();
   });
 
   it("reuses line buffers and restores the full shaft to the node when arrows hide", () => {
@@ -1561,6 +1600,49 @@ describe("3D edge shaft", () => {
     expect(geometryDispose).toHaveBeenCalledOnce();
     expect(materialDispose).toHaveBeenCalledOnce();
     expect(glow.parent).toBeNull();
+  });
+
+  it("keeps camera-dependent shaft and arrow halos eligible for rendering before their bounds refresh", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 3, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, 6, true);
+    shaft.update(start, end, null, 10, 20);
+
+    expect((shaft.getObjectByName("selected-link-glow") as THREE.Mesh).frustumCulled).toBe(false);
+    expect((shaft.getObjectByName("selected-link-arrow-rear-glow") as THREE.Mesh).frustumCulled).toBe(false);
+  });
+
+  it("keeps zoom-expanded dashed caps from crossing their first interior rows", () => {
+    const shaft = new LinkShaft(new THREE.Object3D(), 2, new THREE.MeshLambertMaterial());
+    shaft.setGlowStyle([59, 130, 246], 0.72, glowSpread, true);
+    const segments = [
+      0, 0, 0, 20, 0, 0,
+      20, 0, 0, 40, 20, 0,
+      40, 20, 0, 60, 20, 0,
+    ];
+    shaft.update(start, end, null, 0, 0, 0, 0, segments);
+    const camera = new THREE.PerspectiveCamera(60, 800 / 600, 0.1, 100_000);
+    camera.position.set(30, 10, 10_000);
+    camera.lookAt(30, 10, 0);
+    camera.updateMatrixWorld(true);
+    updateGlowForCamera(shaft, camera, createTestRenderer());
+
+    const geometry = (shaft.getObjectByName("selected-link-glow") as THREE.Mesh).geometry;
+    const positions = geometry.getAttribute("position");
+    const sides = geometry.getAttribute("ribbonSide");
+    const capEnds = geometry.getAttribute("ribbonCapEnd");
+    const capFractions = geometry.getAttribute("ribbonCapFraction");
+    const centerX = (capEnd: -1 | 1, fraction: number) => {
+      const index = Array.from({ length: positions.count }, (_, current) => current)
+        .find((current) => capEnds.getX(current) === capEnd
+          && sides.getX(current) === 0
+          && Math.abs(capFractions.getX(current) - fraction) < 1e-6);
+      if (index === undefined) throw new Error("Missing dashed glow cap center.");
+      return positions.getX(index);
+    };
+
+    expect(centerX(-1, 1)).toBeLessThanOrEqual(20);
+    expect(centerX(1, 1)).toBeGreaterThanOrEqual(40);
+    shaft.dispose();
   });
 
   it("updates glow uniforms without rebuilding unchanged geometry", () => {

@@ -60,6 +60,7 @@ function createCtxSpy() {
     })),
     canvas: { width: 800, height: 600 },
     lineWidth: 1,
+    lineDashOffset: 0,
     lineCap: "butt" as CanvasLineCap,
     lineJoin: "miter" as CanvasLineJoin,
     strokeStyle: "#000",
@@ -77,6 +78,7 @@ function createCtxSpy() {
   spy.save.mockImplementation(() => {
     stateStack.push({
       lineWidth: spy.lineWidth,
+      lineDashOffset: spy.lineDashOffset,
       lineCap: spy.lineCap,
       lineJoin: spy.lineJoin,
       strokeStyle: spy.strokeStyle,
@@ -163,6 +165,23 @@ function magentaAlphaAt(ctx: CanvasRenderingContext2D, x: number, y: number): nu
   return data[0] > 0 && data[1] < 8 && data[2] > 0
     ? data[3] / 255
     : 0;
+}
+
+function maxMagentaAlphaInRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): number {
+  const { data } = ctx.getImageData(x, y, width, height);
+  let maxAlpha = 0;
+  for (let offset = 0; offset < data.length; offset += 4) {
+    if (data[offset] > 0 && data[offset + 1] < 8 && data[offset + 2] > 0) {
+      maxAlpha = Math.max(maxAlpha, data[offset + 3] / 255);
+    }
+  }
+  return maxAlpha;
 }
 
 function findMagentaRadius(
@@ -399,7 +418,7 @@ describe("2D glow rendered pixels", () => {
 
   it("limits low-zoom 2D selected-link glow relative to drawable length", () => {
     const selectedGlowSpread = 6;
-    const selectedLinkWidth = 1.5;
+    const selectedLinkWidth = 2;
     const zoom = 0.5;
     const measureGlow = (linkLength: number) => {
       const canvas = createCanvas();
@@ -412,8 +431,8 @@ describe("2D glow rendered pixels", () => {
           selectedGlowColor: [255, 0, 255],
           selectedGlowOpacity: 0.72,
           selectedGlowSpread,
+          widthSelected: selectedLinkWidth,
         },
-        threeD: { linkWidth: selectedLinkWidth, linkWidthSelected: selectedLinkWidth },
       });
       canvas.setData({
         nodes: [
@@ -452,7 +471,7 @@ describe("2D glow rendered pixels", () => {
       }
 
       const innerRadius = selectedLinkWidth / 2
-        * canvasUtils.THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / zoom;
+        / zoom;
       return {
         drawablePathLength,
         spread: shaftStroke.width / 2 - innerRadius,
@@ -474,7 +493,7 @@ describe("2D glow rendered pixels", () => {
 
   it("keeps the selected-link shaft and arrow glow response within bounds across 2D zoom", () => {
     const selectedGlowSpread = 6;
-    const selectedLinkWidth = 1.5;
+    const selectedLinkWidth = 2;
     const measureGlowWidths = (zoom: number) => {
       const canvas = createCanvas();
       canvas.setConfig({
@@ -486,8 +505,8 @@ describe("2D glow rendered pixels", () => {
           selectedGlowColor: [255, 0, 255],
           selectedGlowOpacity: 0.72,
           selectedGlowSpread,
+          widthSelected: selectedLinkWidth,
         },
-        threeD: { linkWidth: selectedLinkWidth, linkWidthSelected: selectedLinkWidth },
       });
       canvas.setData({
         nodes: [
@@ -532,8 +551,7 @@ describe("2D glow rendered pixels", () => {
     const highZoom = measureGlowWidths(5);
     const extremeHighZoom = measureGlowWidths(100);
     const spreadInPixels = selectedGlowSpread * canvasUtils.THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT;
-    const innerRadiusInPixels = selectedLinkWidth / 2
-      * canvasUtils.THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT;
+    const innerRadiusInPixels = selectedLinkWidth / 2;
     const zoomResponse = (zoom: number) => Math.min(
       1.5,
       Math.max(1.25, (zoom / GLOW_REFERENCE_ZOOM) ** 0.25),
@@ -784,7 +802,7 @@ describe("2D glow rendered pixels", () => {
     getLastInstance().callbacks.linkCanvasObject!(link, context, zoom);
 
     expect(magentaAlphaAt(context, link.source.x * zoom, (link.source.y + 120) * zoom)).toBe(0);
-    expect(countMagentaPixels(context, 53, 198, 5, 5)).toBeGreaterThan(0);
+    expect(magentaAlphaAt(context, 54, 198)).toBeGreaterThan(0);
     canvas.remove();
   });
 
@@ -940,7 +958,9 @@ describe("2D glow rendered pixels", () => {
     const context = createPixelCanvas(1000, 500).getContext("2d");
     getLastInstance().callbacks.linkCanvasObject!(link, context, 1);
 
-    expect(magentaAlphaAt(context, 470, 191)).toBeGreaterThan(0.01);
+    for (const x of [200, 350, 500, 650, 800]) {
+      expect(maxMagentaAlphaInRect(context, x - 2, 180, 5, 40)).toBeGreaterThan(0.01);
+    }
     canvas.remove();
   });
 
@@ -1991,7 +2011,7 @@ describe("node rendering", () => {
       width: 800,
       height: 600,
       isNodeSelected: () => true,
-      nodeStyle: { selectedGlowSpread: 12 },
+      nodeStyle: { selectedGlowColor: [255, 0, 255], selectedGlowSpread: 12 },
       largeGraph: { lowZoomThreshold: 0, skipLabelsAtLowZoom: false },
       twoD: {
         nodeStyle: { captionPosition: "inside" },
@@ -2007,12 +2027,51 @@ describe("node rendering", () => {
     Object.assign(node, { x: 440, y: 0, expand: [false, new Date(0)] });
     instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
 
-    const ctx = createCtxSpy();
-    const effects = observeDrawEffects(ctx);
+    const ctx = createPixelCanvas(800, 600).getContext("2d");
+    ctx.translate(400, 300);
     instance.callbacks.nodeCanvasObject!(node, ctx);
 
-    expect(ctx.createRadialGradient).toHaveBeenCalledOnce();
-    expect(effects.strokes.filter((effect) => effect.shadowBlur > 0)).toHaveLength(0);
+    expect(maxMagentaAlphaInRect(ctx, 775, 290, 5, 20)).toBeGreaterThan(0.01);
+  });
+
+  it("uses the effective 2D selected link width for the selected halo core", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 500,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      linkStyle: { selectedGlowOpacity: 0.72, selectedGlowSpread: 6 },
+      threeD: { linkWidthSelected: 100 },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0000ff", data: {} },
+      ],
+      links: [
+        { id: 1, relationship: "R", source: 1, target: 2, visible: true, color: "#222222", width: 3, data: {} },
+      ],
+    });
+    const instance = getLastInstance();
+    const link = canvas.getGraphData().links[0];
+    Object.assign(link.source, { x: 100, y: 250 });
+    Object.assign(link.target, { x: 700, y: 250 });
+    const measureOuterRadius = (selectedWidth: number) => {
+      canvas.setConfig({
+        twoD: { linkStyle: { widthUnselected: 8, widthSelected: selectedWidth } },
+      });
+      const context = createCtxSpy();
+      instance.callbacks.linkCanvasObject!(link, context, 1);
+      const [x1, y1, x2, y2] = context.createLinearGradient.mock.calls[0];
+      return Math.hypot(x2 - x1, y2 - y1) / 2;
+    };
+
+    const firstRadius = measureOuterRadius(20);
+    const secondRadius = measureOuterRadius(40);
+
+    expect(secondRadius - firstRadius).toBeCloseTo(10);
+    canvas.remove();
   });
 
   it("resolves caption from captionsKeys with fuzzy match", () => {
@@ -2215,7 +2274,7 @@ describe("link rendering", () => {
     link.curve2D = curve;
     const ctx = createCtxSpy();
     getLastInstance().callbacks.linkCanvasObject!(link, ctx, 2);
-    const stroke = loop ? ctx.bezierCurveTo.mock.calls[0] : ctx.quadraticCurveTo.mock.calls[0];
+    const stroke = loop ? ctx.bezierCurveTo.mock.calls.at(-1)! : ctx.quadraticCurveTo.mock.calls.at(-1)!;
     const [x, y] = stroke.slice(-2) as number[];
     const [tipX, tipY] = ctx.moveTo.mock.calls.at(-1)! as number[];
     const [backX, backY] = ctx.lineTo.mock.calls.at(-2)! as number[];
@@ -2684,6 +2743,95 @@ describe("link rendering", () => {
     canvas.remove();
   });
 
+  it("traces local curve segments for selected-link glow instead of replaying the full curve", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0f0", data: {} },
+      ],
+      links: [1, 2].map((id) => ({
+        id,
+        relationship: "R",
+        source: 1,
+        target: 2,
+        visible: true,
+        color: "#888",
+        data: {},
+      })),
+    });
+    const instance = getLastInstance();
+    const link = canvas.getGraphData().links[0];
+    link.curve2D = 0.4;
+    link.source.x = -400;
+    link.source.y = 0;
+    link.target.x = 400;
+    link.target.y = 0;
+    instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
+    const ctx = createCtxSpy();
+    instance.callbacks.linkCanvasObject!(link, ctx, 1);
+
+    const glowSegments = ctx.quadraticCurveTo.mock.calls.slice(0, -1);
+    const endpoints = glowSegments.map(([, , x]) => x);
+    expect(glowSegments.length).toBeGreaterThan(5);
+    expect(new Set(endpoints).size).toBe(endpoints.length);
+    expect(endpoints.every((x, index) => index === 0 || x > endpoints[index - 1])).toBe(true);
+    canvas.remove();
+  });
+
+  it("preserves dash phase across selected curved-link glow segments", () => {
+    const canvas = createCanvas();
+    canvas.setConfig({
+      width: 800,
+      height: 600,
+      largeGraph: { enabled: false },
+      isLinkSelected: () => true,
+      twoD: { linkLineDash: () => [8, 6] },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0f0", data: {} },
+      ],
+      links: [{
+        id: 1,
+        relationship: "R",
+        source: 1,
+        target: 2,
+        visible: true,
+        color: "#888",
+        data: {},
+      }],
+    });
+    const instance = getLastInstance();
+    const link = canvas.getGraphData().links[0];
+    link.curve2D = 0.4;
+    link.source.x = -400;
+    link.source.y = 0;
+    link.target.x = 400;
+    link.target.y = 0;
+    instance.callbacks.onZoom?.({ k: 1, x: 0, y: 0 });
+    const ctx = createCtxSpy();
+    ctx.lineDashOffset = 3;
+    const glowDashOffsets: number[] = [];
+    (ctx.stroke as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      if (typeof ctx.strokeStyle !== "string") glowDashOffsets.push(ctx.lineDashOffset);
+    });
+
+    instance.callbacks.linkCanvasObject!(link, ctx, 1);
+
+    expect(glowDashOffsets.length).toBeGreaterThan(5);
+    expect(glowDashOffsets[0]).toBe(3);
+    expect(glowDashOffsets.every((offset, index) => index === 0 || offset > glowDashOffsets[index - 1])).toBe(true);
+    canvas.remove();
+  });
+
   it("maps selected link opacity to the shaft and arrow glow profiles", () => {
     const selectedGlowOpacity = 0.72;
     const spread = 6;
@@ -3140,6 +3288,50 @@ describe("ordered 2D frame rendering", () => {
     instance.callbacks.onRenderFramePost?.(ctx, 1);
 
     expect(nodeRenderer).toHaveBeenCalledTimes(2);
+    expect(linkRenderer).toHaveBeenCalledTimes(1);
+    canvas.remove();
+  });
+
+  it("runs before-mode custom painters before the ordered frame's post phase", () => {
+    const nodeRenderer = vi.fn();
+    const linkRenderer = vi.fn();
+    const canvas = document.createElement("falkordb-canvas") as CanvasTestElement;
+    canvas.setAttribute("node-mode", "before");
+    canvas.setAttribute("link-mode", "before");
+    document.body.appendChild(canvas);
+    canvas.setConfig({
+      twoD: {
+        node: { nodeCanvasObject: nodeRenderer, nodePointerAreaPaint: vi.fn() },
+        link: { linkCanvasObject: linkRenderer, linkPointerAreaPaint: vi.fn() },
+      },
+    });
+    canvas.setData({
+      nodes: [
+        { id: 1, labels: ["A"], visible: true, color: "#f00", data: {} },
+        { id: 2, labels: ["B"], visible: true, color: "#0f0", data: {} },
+      ],
+      links: [{
+        id: 1,
+        relationship: "REL",
+        source: 1,
+        target: 2,
+        visible: true,
+        color: "#888",
+        data: {},
+      }],
+    });
+
+    const instance = getLastInstance();
+    const { nodes, links } = canvas.getGraphData();
+    const ctx = createCtxSpy();
+    instance.callbacks.onRenderFramePre?.(ctx, 1);
+    instance.callbacks.nodeCanvasObject!(nodes[0], ctx);
+    instance.callbacks.linkCanvasObject!(links[0], ctx, 1);
+
+    expect(nodeRenderer).toHaveBeenCalledTimes(1);
+    expect(linkRenderer).toHaveBeenCalledTimes(1);
+    instance.callbacks.onRenderFramePost?.(ctx, 1);
+    expect(nodeRenderer).toHaveBeenCalledTimes(1);
     expect(linkRenderer).toHaveBeenCalledTimes(1);
     canvas.remove();
   });

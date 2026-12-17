@@ -39,6 +39,19 @@ function extractWindowHandlerBody(source: string, name: string) {
   throw new Error(`Could not find end of window.${name}`);
 }
 
+function extractEventHandlerBody(source: string, name: string, parameter: string) {
+  const start = source.indexOf(`${name}: (${parameter}) => {`);
+  expect(start, `Expected example to define ${name}`).toBeGreaterThanOrEqual(0);
+
+  const bodyStart = source.indexOf("{", start);
+  let depth = 0;
+  for (let index = bodyStart; index < source.length; index++) {
+    if (source[index] === "{") depth++;
+    if (source[index] === "}" && --depth === 0) return source.slice(bodyStart + 1, index);
+  }
+  throw new Error(`Could not find end of ${name}`);
+}
+
 function createSelectionHarness(initialGraphData = { nodes: [], links: [] }) {
   const moduleScript = getModuleScript();
   const functions = [
@@ -61,6 +74,10 @@ function createSelectionHarness(initialGraphData = { nodes: [], links: [] }) {
     "deleteSelectedLink",
     "deleteSelection",
   ].map((name) => extractFunction(moduleScript, name)).join("\n");
+  const hoverHandlers = `
+    function handleNodeHover(node) {${extractEventHandlerBody(moduleScript, "onNodeHover", "node")}}
+    function handleLinkHover(link) {${extractEventHandlerBody(moduleScript, "onLinkHover", "link")}}
+  `;
   const footer = {
     children: [] as Array<{ className: string; textContent: string }>,
     textContent: "",
@@ -76,6 +93,7 @@ function createSelectionHarness(initialGraphData = { nodes: [], links: [] }) {
     "selected-info": footer,
   };
   const documentStub = {
+    body: { style: { cursor: "default" } },
     getElementById: (id: keyof typeof buttons) => buttons[id] ?? null,
     createElement: () => ({ className: "", textContent: "" }),
   };
@@ -98,11 +116,14 @@ function createSelectionHarness(initialGraphData = { nodes: [], links: [] }) {
      let pendingNodeClick = null;
      const NODE_CLICK_DELAY_MS = 300;
      ${functions}
+     ${hoverHandlers}
      return {
        toggleNodeExpansion,
        handleNodeClick,
        handleLinkClick,
        handleBackgroundClick,
+       handleNodeHover,
+       handleLinkHover,
        deleteSelectedNode,
        deleteSelectedLink,
        deleteSelection,
@@ -183,12 +204,20 @@ describe("interactive example dimensions and hover", () => {
   });
 
   it("visually emphasizes nodes and links while they are hovered", () => {
-    const moduleScript = getModuleScript();
+    const node = makeNode(1);
+    const link = makeLink(1, 1, 2);
+    const harness = createSelectionHarness({ nodes: [node], links: [link] });
 
-    expect(moduleScript).toContain("hoveredNode = node");
-    expect(moduleScript).toContain("hoveredLink = link");
-    expect(moduleScript).toContain("isNodeSelected: (node)");
-    expect(moduleScript).toContain("isLinkSelected: (link)");
+    harness.handleNodeHover(node);
+    expect(harness.getCanvasConfig().isNodeSelected(node)).toBe(true);
+    expect(harness.getCanvasConfig().isLinkSelected(link)).toBe(false);
+
+    harness.handleLinkHover(link);
+    expect(harness.getCanvasConfig().isNodeSelected(node)).toBe(false);
+    expect(harness.getCanvasConfig().isLinkSelected(link)).toBe(true);
+
+    harness.handleLinkHover(null);
+    expect(harness.getCanvasConfig().isLinkSelected(link)).toBe(false);
   });
 
   it("toggles the existing node expansion state and refreshes the glow", () => {

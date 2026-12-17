@@ -96,6 +96,16 @@ function setThreeDConfig(canvas: CanvasTestElement, config: NonNullable<CanvasCo
 }
 
 describe("dimension", () => {
+  it("aims the mock camera at a changed controls target", async () => {
+    await canvasIn3D();
+    const graph = last3D();
+    graph.cameraPosition({ x: 0, y: 0, z: 100 }, { x: 25, y: 0, z: 0 }, 0);
+
+    const direction = graph.camera().getWorldDirection(new Vector3());
+    expect(direction.x).toBeGreaterThan(0);
+    expect(direction.z).toBeLessThan(0);
+  });
+
   it("keeps left-drag rotation and enables right-drag panning", async () => {
     await canvasIn3D();
     expect(last3D().controlsState).toMatchObject({
@@ -376,6 +386,20 @@ describe("3D background panning", () => {
     const graph = last3D();
     graph.simulateDrag({ x: 0, y: 0, z: 500 }, { x: 0, y: 0, z: 0 });
     graph.enableNavigationControls(false);
+    const start = graph.cameraPosition();
+
+    dispatchPointer(graph.container, "pointerdown", { button: 2, clientX: 100, clientY: 100 });
+    dispatchPointer(window, "pointermove", { clientX: 120, clientY: 100 });
+    dispatchPointer(window, "pointerup");
+
+    expect(graph.cameraPosition()).toEqual(start);
+  });
+
+  it("does not pan when TrackballControls.noPan is enabled", async () => {
+    await canvasIn3D();
+    const graph = last3D();
+    graph.simulateDrag({ x: 0, y: 0, z: 500 }, { x: 0, y: 0, z: 0 });
+    graph.controlsState.noPan = true;
     const start = graph.cameraPosition();
 
     dispatchPointer(graph.container, "pointerdown", { button: 2, clientX: 100, clientY: 100 });
@@ -1603,6 +1627,21 @@ describe("3D scene objects", () => {
     expect(body.geometry).toBe(selectedGlow.geometry);
   });
 
+  it("disposes per-node body and outline materials when their node is removed", async () => {
+    const canvas = await canvasIn3D();
+    const { body, outline } = nodeObject(canvas, 1);
+    const disposeBodyMaterial = vi.spyOn(body.material, "dispose");
+    const disposeOutlineMaterial = vi.spyOn(outline.material, "dispose");
+    const disposeGeometry = vi.spyOn(body.geometry, "dispose");
+
+    canvas.setData({ nodes: [], links: [] });
+    finish3DLayout(last3D());
+
+    expect(disposeBodyMaterial).toHaveBeenCalledOnce();
+    expect(disposeOutlineMaterial).toHaveBeenCalledOnce();
+    expect(disposeGeometry).not.toHaveBeenCalled();
+  });
+
   it("does not render a 3D expansion pulse when the configured glow spread is zero", async () => {
     const canvas = await canvasIn3D();
     const node = canvas.getGraphData().nodes[0];
@@ -1874,6 +1913,92 @@ describe("3D scene objects", () => {
 
     expect(root.visible).toBe(true);
     expect(canvas.threeD.getCullingStats().frustumVisibleNodeBodies).toBe(0);
+  });
+
+  it("includes the unselected outline width in large-graph culling bounds", async () => {
+    const canvas = await canvasIn3D();
+    canvas.setConfig({
+      largeGraph: { enabled: true, viewportPadding: 0 },
+      nodeStyle: { strokeWidthUnselected: 60 },
+      threeD: { largeGraph: { maxLabeledElements: 0 } },
+    });
+    canvas.threeD.setCameraState({
+      position: { x: 0, y: 0, z: 5_000 },
+      target: { x: 0, y: 0, z: 0 },
+      up: { x: 0, y: 1, z: 0 },
+    });
+    const node = canvas.getGraphData().nodes[0];
+    const camera = last3D().cameraObject;
+    const halfWidth = camera.position.z * Math.tan(camera.fov * Math.PI / 360) * camera.aspect;
+    Object.assign(node, { x: halfWidth + 30, y: 0, z: 0 });
+
+    const root = nodeObject(canvas, 1).body.parent as Group;
+    root.position.set(node.x!, 0, 0);
+    last3D().scene().add(root);
+
+    expect(root.visible).toBe(true);
+    expect(canvas.threeD.getCullingStats().frustumVisibleNodeBodies).toBe(0);
+  });
+
+  it("keeps an offscreen node when its deferred caption intersects the frustum", async () => {
+    const canvas = await canvasIn3D();
+    canvas.setConfig({
+      captionsKeys: ["name"],
+      largeGraph: { enabled: true, viewportPadding: 0 },
+    });
+    canvas.threeD.setCameraState({
+      position: { x: 0, y: 0, z: 5_000 },
+      target: { x: 0, y: 0, z: 0 },
+      up: { x: 0, y: 1, z: 0 },
+    });
+    const node = canvas.getGraphData().nodes[0];
+    const camera = last3D().cameraObject;
+    const halfWidth = camera.position.z * Math.tan(camera.fov * Math.PI / 360) * camera.aspect;
+    Object.assign(node, { x: halfWidth + 15, y: 0, z: 0 });
+
+    const root = nodeObject(canvas, 1).body.parent as Group;
+    root.position.set(node.x!, 0, 0);
+    last3D().scene().add(root);
+
+    expect(root.visible).toBe(true);
+    expect(root.children.find(child => child instanceof Sprite)).toBeInstanceOf(Sprite);
+    expect(canvas.threeD.getCullingStats().frustumVisibleNodeBodies).toBe(0);
+  });
+
+  it("culls custom node visuals using their world-space bounds", async () => {
+    const nodeObjectFactory = () => {
+      const mesh = new Mesh(new BoxGeometry(2, 2, 2), new MeshBasicMaterial());
+      mesh.name = "custom-node-visual";
+      return mesh;
+    };
+    const canvas = await canvasIn3D();
+    canvas.setConfig({
+      largeGraph: { enabled: true, viewportPadding: 0 },
+      threeD: { nodeObject: nodeObjectFactory, largeGraph: { maxLabeledElements: 0 } },
+    });
+    canvas.threeD.setCameraState({
+      position: { x: 0, y: 0, z: 5_000 },
+      target: { x: 0, y: 0, z: 0 },
+      up: { x: 0, y: 1, z: 0 },
+    });
+    const node = canvas.getGraphData().nodes[0];
+    Object.assign(node, { x: 0, y: 0, z: 0 });
+    const root = nodeObject(canvas, 1).body.parent as Group;
+    const customVisual = root.getObjectByName("custom-node-visual") as Mesh;
+    last3D().scene().add(root);
+    const camera = last3D().cameraObject;
+    const halfWidth = camera.position.z * Math.tan(camera.fov * Math.PI / 360) * camera.aspect;
+    Object.assign(node, { x: halfWidth + 100 });
+    root.position.x = node.x!;
+    customVisual.position.x = -node.x!;
+    last3D().callback("onEngineTick")();
+
+    expect(root.visible).toBe(true);
+
+    customVisual.position.x = 0;
+    last3D().callback("onEngineTick")();
+
+    expect(root.visible).toBe(false);
   });
 
   it("instances large opaque graphs while keeping outlines, transparent nodes and picking objects", async () => {
@@ -2786,6 +2911,38 @@ describe("3D custom renderers and links", () => {
     expect(linkObject).toHaveBeenLastCalledWith(link, { selected: true, dimmed: true, opacity: 0.2 });
   });
 
+  it("reconciles resource ownership when a custom link updater replaces geometry", async () => {
+    const previousGeometry = new BoxGeometry();
+    const replacementGeometry = new BoxGeometry();
+    const material = new MeshBasicMaterial();
+    const disposePrevious = vi.spyOn(previousGeometry, "dispose");
+    const disposeReplacement = vi.spyOn(replacementGeometry, "dispose");
+    const linkObject = () => new Mesh(previousGeometry, material);
+    const updatePosition = (object: Object3D) => {
+      (object as Mesh).geometry = replacementGeometry;
+    };
+    const canvas = createCanvas();
+    setThreeDConfig(canvas, { linkObject, linkObjectPositionUpdate: updatePosition });
+    canvas.setData(DATA);
+    await canvas.setDimension("3d");
+
+    const graph = last3D();
+    const link = canvas.getGraphData().links[0];
+    const object = (graph.callback("linkThreeObject") as (current: GraphLink) => Object3D)(link);
+    const update = graph.callback("linkPositionUpdate") as (object: Object3D, coordinates: Coordinates, link: GraphLink) => void;
+    update(object, {
+      start: { x: 1, y: 2, z: 3 },
+      end: { x: 10, y: 20, z: 30 },
+    }, link);
+
+    expect(disposePrevious).toHaveBeenCalledTimes(1);
+    expect(disposeReplacement).not.toHaveBeenCalled();
+
+    await canvas.setDimension("2d");
+
+    expect(disposeReplacement).toHaveBeenCalledTimes(1);
+  });
+
   it("releases custom link resources when their links are removed", async () => {
     const geometry = new BoxGeometry();
     const material = new MeshBasicMaterial();
@@ -3334,7 +3491,7 @@ describe("3D custom renderers and links", () => {
     const dashedEnd = curvedPositions.slice(-3);
 
     expect(dashedEnd).toEqual(shaftEnd);
-    expect(dashedEnd[0]).toBeCloseTo(64.8025);
+    expect(dashedEnd[0]).toBeCloseTo(80.4994);
     expect(curvedPositions[curvedPositions.length - 3]).toBeGreaterThan(curvedPositions[curvedPositions.length - 6]);
     shaft.dispose();
     shaft.material.dispose();
@@ -3429,12 +3586,12 @@ describe("3D custom renderers and links", () => {
     const line = shaft.children.find(child => child instanceof Line) as Line;
     const positions = line.geometry.getAttribute("position");
     const arrowTailParameter = (arrowHeadDistance - arrowLength) / pathLength;
-    const arrowTail = curve?.getPoint(arrowTailParameter) ?? new Vector3(arrowTailParameter * 100, 0, 0);
+    const arrowTail = curve?.getPointAt(arrowTailParameter) ?? new Vector3(arrowTailParameter * 100, 0, 0);
     const shaftEnd = new Vector3().fromBufferAttribute(positions, positions.count - 1);
 
     expect(shaftEnd.distanceTo(arrowTail)).toBeLessThan(0.00001);
 
-    const arrowTip = curve?.getPoint(arrowHeadDistance / pathLength)
+    const arrowTip = curve?.getPointAt(arrowHeadDistance / pathLength)
       ?? new Vector3(arrowHeadDistance, 0, 0);
     const glow = shaft.getObjectByName("selected-link-glow") as Mesh;
     const glowBounds = new Box3().setFromBufferAttribute(glow.geometry.getAttribute("position"));

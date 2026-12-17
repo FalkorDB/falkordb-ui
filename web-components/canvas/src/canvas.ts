@@ -42,7 +42,6 @@ import {
   SELECTED_LINK_GLOW_REFERENCE_ZOOM,
   SELECTED_GLOW_2D_ZOOM_EXPONENT,
   SELECTED_NODE_GLOW_MAX_RESPONSE,
-  SELECTED_LINK_WIDTH_SCALE,
   THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT,
   NODE_SIZE,
   normalizeCaptionsKeys,
@@ -418,12 +417,12 @@ class FalkorDBCanvas extends HTMLElement {
   // a custom painter's extent is unknown, so its objects are always traced.
   private hitFallback = new PointerHitFallback([
     {
-      items: () => this.data.nodes,
+      items: () => this.getOrderedNodes(),
       paint: (node, color, ctx) => this.paintNodePointerArea(node as GraphNode, color, ctx),
       bounds: (node) => (this.config.node ? null : this.nodeExtent(node as GraphNode)),
     },
     {
-      items: () => this.data.links,
+      items: () => this.getOrderedLinks(),
       paint: (link, color, ctx) => this.paintLinkPointerArea(link as GraphLink, color, ctx),
       bounds: (link) => (this.config.link ? null : this.linkExtent(link as GraphLink)),
       // The hit stroke is linkHitWidth screen pixels wide.
@@ -2124,10 +2123,6 @@ class FalkorDBCanvas extends HTMLElement {
   private isNodeInRenderBounds(node: GraphNode, isSelectedOverride?: boolean): boolean {
     if (!this.cullingBounds) return true;
     const { selectedGlowSpread, selectedGlowOpacity, expansionGlow } = this.config.nodeStyle;
-    const spread = Math.max(
-      selectedGlowOpacity > 0 ? selectedGlowSpread : 0,
-      expansionGlow.opacity > 0 ? expansionGlow.spread * expansionGlow.spreadScale : 0,
-    );
     const hasSelectedGlow = (isSelectedOverride ?? (this.config.isNodeSelected?.(node) ?? false))
       && selectedGlowSpread > 0
       && selectedGlowOpacity > 0;
@@ -2136,9 +2131,16 @@ class FalkorDBCanvas extends HTMLElement {
         node.size,
         selectedGlowSpread * SELECTED_NODE_GLOW_MAX_RESPONSE,
         selectedGlowOpacity,
+        this.config.nodeStyle.strokeWidthSelected,
       )
       : 0;
-    const renderRadius = Math.max(node.size + PADDING + spread, selectedGlowRadius);
+    const expansionSpread = expansionGlow.spread * expansionGlow.spreadScale;
+    const expansionOutlineRadius = expansionGlow.opacity > 0 && expansionSpread > 0
+      ? getNodeOutlineRadius(node.size, expansionSpread, expansionGlow.opacity)
+      : node.size;
+    const expansionRadius = node.size + PADDING + (expansionOutlineRadius - node.size)
+      * THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / this.cullingZoom;
+    const renderRadius = Math.max(expansionRadius, selectedGlowRadius);
     const x = node.x ?? 0;
     const y = node.y ?? 0;
     return FalkorDBCanvas.overlaps({
@@ -2242,10 +2244,21 @@ class FalkorDBCanvas extends HTMLElement {
 
     // Visual extent beyond the pure link geometry: the arrowhead sticks out
     // along the curve and the label is drawn around its midpoint.
-    const margin = Math.max(
+    const arrowAndCaptionMargin = Math.max(
       (link.arrowSize ?? ARROW_SIZE) * LINK_SELECTED_SCALE,
       link.fontSize ?? this.config.linkStyle.fontSize,
     );
+    const unselectedWidth = link.width ?? this.config.linkStyle.widthUnselected ?? LINK_WIDTH;
+    const selectedWidth = this.config.linkStyle.widthSelected ?? unselectedWidth * LINK_SELECTED_SCALE;
+    const glowSpread = this.config.linkStyle.selectedGlowOpacity > 0
+      ? getTwoDSelectedLinkGlowSpread(
+        this.config.linkStyle.selectedGlowSpread,
+        Math.max(this.cullingZoom, Number.EPSILON),
+        Number.POSITIVE_INFINITY,
+      )
+      : 0;
+    const glowMargin = selectedWidth / (2 * Math.max(this.cullingZoom, Number.EPSILON)) + glowSpread;
+    const margin = Math.max(arrowAndCaptionMargin, glowMargin);
 
     if (link.source.id === link.target.id) {
       // Self-loop: the cubic bezier extends roughly |curve| * nodeSize * factor
@@ -2539,7 +2552,12 @@ class FalkorDBCanvas extends HTMLElement {
     ) => {
       if (spread <= 0 || opacity <= 0) return;
       const outlineRadius = nodeRelativeSpread
-        ? getSelectedNodeOutlineRadius(node.size, spread, geometryOpacity)
+        ? getSelectedNodeOutlineRadius(
+          node.size,
+          spread,
+          geometryOpacity,
+          this.config.nodeStyle.strokeWidthSelected,
+        )
         : getNodeOutlineRadius(node.size, spread, geometryOpacity);
       const outerRadius = radius
         + (outlineRadius - node.size)
@@ -2756,15 +2774,16 @@ class FalkorDBCanvas extends HTMLElement {
     const { selectedGlowColor, selectedGlowOpacity, selectedGlowSpread } = this.config.linkStyle;
     if (!isSelected || selectedGlowOpacity <= 0 || selectedGlowSpread <= 0) return 0;
 
-    const threeDConfig = this.config.modeConfig.threeD;
-    const threeDLinkWidth = threeDConfig.linkWidthSelected
-      ?? Math.max(link.width ?? LINK_WIDTH, threeDConfig.linkWidth) * SELECTED_LINK_WIDTH_SCALE;
-    const unitsToGraph = THREE_D_GLOW_REFERENCE_PIXELS_PER_WORLD_UNIT / globalScale;
-    const innerRadius = threeDLinkWidth / 2 * unitsToGraph;
+    const unselectedWidth = link.width ?? this.config.linkStyle.widthUnselected ?? LINK_WIDTH;
+    const selectedWidth = this.config.linkStyle.widthSelected ?? unselectedWidth * LINK_SELECTED_SCALE;
+    const innerRadius = selectedWidth / (2 * globalScale);
     const drawablePathLength = this.getLinkGlowPathLength(path);
     const spread = getTwoDSelectedLinkGlowSpread(selectedGlowSpread, globalScale, drawablePathLength);
     const outerRadius = innerRadius + spread;
     const segmentCount = this.getLinkGlowSegmentCount(path, outerRadius * 0.25);
+    const hasLineDash = ctx.getLineDash().length > 0;
+    const initialLineDashOffset = ctx.lineDashOffset;
+    let distanceAlongPath = 0;
 
     ctx.save();
     const sourceControl = path.kind === "quadratic" ? path.control : path.control1;
@@ -2784,9 +2803,14 @@ class FalkorDBCanvas extends HTMLElement {
     ctx.lineWidth = outerRadius * 2;
 
     for (let segment = 0; segment < segmentCount; segment++) {
-      const startFrame = this.getLinkGlowFrame(path, segment / segmentCount);
-      const endFrame = this.getLinkGlowFrame(path, (segment + 1) / segmentCount);
+      const startProgress = segment / segmentCount;
+      const endProgress = (segment + 1) / segmentCount;
+      const startFrame = this.getLinkGlowFrame(path, startProgress);
+      const endFrame = this.getLinkGlowFrame(path, endProgress);
       const middleFrame = this.getLinkGlowFrame(path, (segment + 0.5) / segmentCount);
+      const segmentLength = Math.hypot(middleFrame.x - startFrame.x, middleFrame.y - startFrame.y)
+        + Math.hypot(endFrame.x - middleFrame.x, endFrame.y - middleFrame.y);
+      const segmentPath = this.getLinkGlowSubpath(path, startProgress, endProgress);
       const clipStartX = startFrame.x - (segment === 0 ? startFrame.tangentX * outerRadius : 0);
       const clipStartY = startFrame.y - (segment === 0 ? startFrame.tangentY * outerRadius : 0);
       const clipEndX = endFrame.x + (segment === segmentCount - 1 ? endFrame.tangentX * outerRadius : 0);
@@ -2814,7 +2838,8 @@ class FalkorDBCanvas extends HTMLElement {
       ctx.clip();
 
       ctx.beginPath();
-      this.traceLinkGlowPath(ctx, path);
+      this.traceLinkGlowPath(ctx, segmentPath);
+      if (hasLineDash) ctx.lineDashOffset = initialLineDashOffset + distanceAlongPath;
       ctx.strokeStyle = this.createSelectedLinkGlowGradient(
         ctx,
         middleFrame.x,
@@ -2828,6 +2853,7 @@ class FalkorDBCanvas extends HTMLElement {
       );
       ctx.stroke();
       ctx.restore();
+      if (hasLineDash) distanceAlongPath += segmentLength;
     }
     ctx.restore();
     return drawablePathLength;
@@ -2885,6 +2911,74 @@ class FalkorDBCanvas extends HTMLElement {
         path.end.y,
       );
     }
+  }
+
+  private getLinkGlowSubpath(path: LinkGlowPath, start: number, end: number): LinkGlowPath {
+    const interval = end - start;
+    const pointAt = (progress: number): LinkGlowPoint => {
+      const inverse = 1 - progress;
+      if (path.kind === "quadratic") {
+        return {
+          x: inverse ** 2 * path.start.x + 2 * inverse * progress * path.control.x + progress ** 2 * path.end.x,
+          y: inverse ** 2 * path.start.y + 2 * inverse * progress * path.control.y + progress ** 2 * path.end.y,
+        };
+      }
+      return {
+        x: inverse ** 3 * path.start.x
+          + 3 * inverse ** 2 * progress * path.control1.x
+          + 3 * inverse * progress ** 2 * path.control2.x
+          + progress ** 3 * path.end.x,
+        y: inverse ** 3 * path.start.y
+          + 3 * inverse ** 2 * progress * path.control1.y
+          + 3 * inverse * progress ** 2 * path.control2.y
+          + progress ** 3 * path.end.y,
+      };
+    };
+    const derivativeAt = (progress: number): LinkGlowPoint => {
+      const inverse = 1 - progress;
+      if (path.kind === "quadratic") {
+        return {
+          x: 2 * inverse * (path.control.x - path.start.x) + 2 * progress * (path.end.x - path.control.x),
+          y: 2 * inverse * (path.control.y - path.start.y) + 2 * progress * (path.end.y - path.control.y),
+        };
+      }
+      return {
+        x: 3 * inverse ** 2 * (path.control1.x - path.start.x)
+          + 6 * inverse * progress * (path.control2.x - path.control1.x)
+          + 3 * progress ** 2 * (path.end.x - path.control2.x),
+        y: 3 * inverse ** 2 * (path.control1.y - path.start.y)
+          + 6 * inverse * progress * (path.control2.y - path.control1.y)
+          + 3 * progress ** 2 * (path.end.y - path.control2.y),
+      };
+    };
+    const segmentStart = pointAt(start);
+    const segmentEnd = pointAt(end);
+    const startDerivative = derivativeAt(start);
+    const endDerivative = derivativeAt(end);
+    if (path.kind === "quadratic") {
+      return {
+        kind: "quadratic",
+        start: segmentStart,
+        control: {
+          x: segmentStart.x + startDerivative.x * interval / 2,
+          y: segmentStart.y + startDerivative.y * interval / 2,
+        },
+        end: segmentEnd,
+      };
+    }
+    return {
+      kind: "cubic",
+      start: segmentStart,
+      control1: {
+        x: segmentStart.x + startDerivative.x * interval / 3,
+        y: segmentStart.y + startDerivative.y * interval / 3,
+      },
+      control2: {
+        x: segmentEnd.x - endDerivative.x * interval / 3,
+        y: segmentEnd.y - endDerivative.y * interval / 3,
+      },
+      end: segmentEnd,
+    };
   }
 
   private getLinkGlowFrame(path: LinkGlowPath, progress = 0.5) {
@@ -3702,7 +3796,7 @@ class FalkorDBCanvas extends HTMLElement {
         this.drawOrderedFrame(ctx, globalScale);
       })
       .nodeCanvasObject((node: GraphNode, ctx: CanvasRenderingContext2D) => {
-        if (this.collectingOrderedFrame) {
+        if (this.collectingOrderedFrame && this.nodeMode !== "before") {
           this.stageNodeForOrderedFrame(node, ctx);
           return;
         }
@@ -3720,7 +3814,7 @@ class FalkorDBCanvas extends HTMLElement {
         }
       })
       .linkCanvasObject((link: GraphLink, ctx: CanvasRenderingContext2D, globalScale: number) => {
-        if (this.collectingOrderedFrame) {
+        if (this.collectingOrderedFrame && this.linkMode !== "before") {
           this.stageLinkForOrderedFrame(link);
           return;
         }
