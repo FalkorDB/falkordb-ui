@@ -18,13 +18,19 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
     vertexShader: `
       varying vec3 vOutlineNormal;
       varying vec3 vOutlineViewPosition;
-      varying vec3 vOutlineLocalPosition;
+      varying vec3 vOutlineViewCenter;
+      varying vec2 vSquareViewHalfExtent;
 
       void main() {
         vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+        vec4 viewCenter = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         vOutlineNormal = normalize(normalMatrix * normal);
         vOutlineViewPosition = -viewPosition.xyz;
-        vOutlineLocalPosition = position;
+        vOutlineViewCenter = -viewCenter.xyz;
+        vSquareViewHalfExtent = vec2(
+          abs(modelViewMatrix[0].x) + abs(modelViewMatrix[1].x) + abs(modelViewMatrix[2].x),
+          abs(modelViewMatrix[0].y) + abs(modelViewMatrix[1].y) + abs(modelViewMatrix[2].y)
+        );
         gl_Position = projectionMatrix * viewPosition;
       }
     `,
@@ -42,7 +48,8 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
       uniform float squareShape;
       varying vec3 vOutlineNormal;
       varying vec3 vOutlineViewPosition;
-      varying vec3 vOutlineLocalPosition;
+      varying vec3 vOutlineViewCenter;
+      varying vec2 vSquareViewHalfExtent;
 
       void main() {
         float facing = abs(dot(normalize(vOutlineNormal), normalize(vOutlineViewPosition)));
@@ -58,7 +65,11 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
           1.0
         );
         float squareRadiusRatio = sqrt(max(1.0 - bodyFacingThreshold * bodyFacingThreshold, 0.0));
-        float squareSurfaceDistance = max(abs(vOutlineLocalPosition.x), abs(vOutlineLocalPosition.y));
+        vec2 squareViewOffset = abs(vOutlineViewPosition.xy - vOutlineViewCenter.xy);
+        float squareSurfaceDistance = max(
+          squareViewOffset.x / max(vSquareViewHalfExtent.x, 0.00001),
+          squareViewOffset.y / max(vSquareViewHalfExtent.y, 0.00001)
+        );
         float squareGlowT = clamp(
           (squareSurfaceDistance - squareRadiusRatio) / max(1.0 - squareRadiusRatio, 0.001),
           0.0,
@@ -74,7 +85,8 @@ export function createGlowMaterial(side: THREE.Side = THREE.BackSide): THREE.Sha
         if (glowMaskCore > 0.5 && squareShape < 0.5 && facing > bodyThreshold) glowBand = 0.0;
         float borderCore = step(borderCoreThreshold, borderBand);
         float alpha = max(borderOpacity * borderCore, glowOpacity * glowBand);
-        vec3 color = mix(glowColor, borderColor, borderCore);
+        float borderColorWeight = borderOpacity > 0.0 ? borderCore : 0.0;
+        vec3 color = mix(glowColor, borderColor, borderColorWeight);
         gl_FragColor = vec4(color, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
