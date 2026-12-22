@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  getSelectedNodeOutlineRadius,
   getNodeDisplayKey,
   getNodeDisplayText,
   normalizeCaptionsKeys,
@@ -12,6 +13,12 @@ const makeNode = (data: Record<string, unknown>, id = 1): Node => ({
   visible: true,
   color: "#f00",
   data,
+});
+
+describe("getSelectedNodeOutlineRadius", () => {
+  it("includes the selected border width when the halo is disabled", () => {
+    expect(getSelectedNodeOutlineRadius(9, 0, 0, 2)).toBeGreaterThanOrEqual(11);
+  });
 });
 
 describe("normalizeCaptionsKeys", () => {

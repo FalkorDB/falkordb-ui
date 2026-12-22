@@ -13,6 +13,8 @@ type CallbackMap = {
   onBackgroundRightClick?: (event: MouseEvent) => void;
   onZoom?: (transform: { k: number; x: number; y: number }) => void;
   onEngineStop?: () => void;
+  onRenderFramePre?: (ctx: CanvasRenderingContext2D, globalScale: number) => void;
+  onRenderFramePost?: (ctx: CanvasRenderingContext2D, globalScale: number) => void;
   nodeCanvasObject?: (node: unknown, ctx: CanvasRenderingContext2D) => void;
   linkCanvasObject?: (link: unknown, ctx: CanvasRenderingContext2D, globalScale: number) => void;
   nodePointerAreaPaint?: (node: unknown, color: string, ctx: CanvasRenderingContext2D) => void;
@@ -253,6 +255,16 @@ export class MockForceGraphInstance {
 
   onZoom(callback: (transform: { k: number; x: number; y: number }) => void) {
     this.callbacks.onZoom = callback;
+    return this;
+  }
+
+  onRenderFramePre(callback: (ctx: CanvasRenderingContext2D, globalScale: number) => void) {
+    this.callbacks.onRenderFramePre = callback;
+    return this;
+  }
+
+  onRenderFramePost(callback: (ctx: CanvasRenderingContext2D, globalScale: number) => void) {
+    this.callbacks.onRenderFramePost = callback;
     return this;
   }
 
