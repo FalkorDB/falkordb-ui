@@ -27,6 +27,7 @@ jobs:
       contents: write
       pull-requests: read
       id-token: write
+      copilot-requests: write
     uses: FalkorDB/.github/.github/workflows/release-notes.yml@7d9aa6cc66efe49b6f946cd3f567a0187be61ae5
     with:
       product: FalkorDB UI and Canvas
