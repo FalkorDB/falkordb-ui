@@ -28,6 +28,6 @@ Ticking "pre-release" on GitHub does not change npm: every release becomes that 
 
 Published releases also call the organization's shared [release-notes polisher](../.github/workflows/release-notes.yml), which rewrites the generated notes for users and keeps the original notes underneath. Polishing does not publish an npm package.
 
-- The workflow pins the shared workflow to a reviewed commit. Update that SHA deliberately when adopting changes to the polisher.
+- The workflow follows the shared workflow's `main` branch, so changes merged there apply automatically to future runs.
 - The repository needs access to the organization's `AZURE_OPENAI_API_KEY` secret and `AZURE_OPENAI_ENDPOINT` variable (and optionally `AZURE_OPENAI_DEPLOYMENT`).
 - It can also be run manually with a release tag, an optional oldest tag for a range, and `dry_run` to preview without editing releases. Both `v<version>` and `canvas-v<version>` tags are supported; keep a range within one package's release series.
