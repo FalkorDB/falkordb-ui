@@ -1636,7 +1636,7 @@
         selectedElements.some(isLink)
         && selectedElements.some((element) => !isLink(element))
       ) {
-        entries.push('Paint order: links/arrows → nodes → glows → borders → captions → titles; later selections rise only within their own type.');
+        entries.push('Paint order: link glows → links/arrows → node glows → node bodies → borders → captions → titles; later selections rise only within their own type.');
       }
       const expandedNodes = canvas.getGraphData().nodes.filter((node) => node.expand?.[0]);
       if (expandedNodes.length > 0) {

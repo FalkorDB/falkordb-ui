@@ -266,25 +266,32 @@ describe("2D glow rendered pixels", () => {
       },
     });
     canvas.setData({
-      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#00ff00", data: {} }],
+      nodes: [{ id: 1, labels: ["A"], visible: true, color: "#00ff00", size: 20, data: {} }],
       links: [],
     });
 
     const node = canvas.getGraphData().nodes[0];
     node.x = 200;
     node.y = 200;
+    const instance = getLastInstance();
     const context = createPixelCanvas(800, 600).getContext("2d");
-    getLastInstance().callbacks.nodeCanvasObject!(node, context);
+    const renderFrame = () => {
+      context.clearRect(0, 0, 800, 600);
+      instance.callbacks.onRenderFramePre?.();
+      instance.callbacks.nodeCanvasObject!(node, context);
+      instance.callbacks.onRenderFramePost?.(context, 1);
+    };
 
+    renderFrame();
+    expect(magentaAlphaAt(context, 200, 200)).toBe(0);
+    expect(context.getImageData(218, 200, 1, 1).data[1]).toBe(255);
     expect(countMagentaPixels(context, 210, 170, 45, 60)).toBeGreaterThan(0);
-    context.clearRect(0, 0, 800, 600);
     canvas.setConfig({ isNodeSelected: () => false });
-    getLastInstance().callbacks.nodeCanvasObject!(node, context);
+    renderFrame();
     expect(countMagentaPixels(context, 210, 170, 45, 60)).toBe(0);
 
-    context.clearRect(0, 0, 800, 600);
     canvas.setConfig({ isNodeSelected: () => true, nodeStyle: { selectedGlowOpacity: 0 } });
-    getLastInstance().callbacks.nodeCanvasObject!(node, context);
+    renderFrame();
     expect(countMagentaPixels(context, 210, 170, 45, 60)).toBe(0);
     canvas.remove();
   });
@@ -3187,7 +3194,7 @@ describe("ordered 2D frame rendering", () => {
     expect(indexOf("link-glow")).toBeLessThan(indexOf("link-body"));
     expect(indexOf("link-glow")).toBeLessThan(indexOf("node-body"));
     expect(indexOf("link-body")).toBeLessThan(indexOf("node-body"));
-    expect(indexOf("node-body")).toBeLessThan(indexOf("node-glow"));
+    expect(indexOf("node-glow")).toBeLessThan(indexOf("node-body"));
     const nodeGlowIndex = indexOf("node-glow");
     const borderIndex = events.findIndex((event, index) => event === "border" && index > nodeGlowIndex);
     expect(nodeGlowIndex).toBeLessThan(borderIndex);
