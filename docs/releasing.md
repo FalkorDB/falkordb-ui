@@ -28,6 +28,7 @@ Ticking "pre-release" on GitHub does not change npm: every release becomes that 
 
 Published releases also call the organization's shared [release-notes polisher](../.github/workflows/release-notes.yml), which rewrites the generated notes for users and keeps the original notes underneath. Polishing does not publish an npm package.
 
-- The workflow pins the shared workflow to a reviewed commit. Update that SHA deliberately when adopting changes to the polisher.
-- The repository needs access to the organization's `AZURE_OPENAI_API_KEY` secret and `AZURE_OPENAI_ENDPOINT` variable (and optionally `AZURE_OPENAI_DEPLOYMENT`).
+- The workflow follows the shared workflow's `main` branch so organization-wide updates apply automatically. We accept the unpinned-ref alert: changes to the shared workflow can run with release-write permissions without a separate review in this repository. The organization maintains both workflows and must review shared changes with their callers in mind.
+- Until the shared workflow migrates to Copilot, the repository needs access to the organization's `AZURE_OPENAI_API_KEY` secret and `AZURE_OPENAI_ENDPOINT` variable (and optionally `AZURE_OPENAI_DEPLOYMENT`).
+- After the migration, the organization's Copilot policy must allow **use of Copilot CLI billed to the organization**. The caller grants `copilot-requests: write`; the unused Azure references will be removed in a follow-up.
 - It can also be run manually with a release tag, an optional oldest tag for a range, and `dry_run` to preview without editing releases. Both `v<version>` and `canvas-v<version>` tags are supported; keep a range within one package's release series.
